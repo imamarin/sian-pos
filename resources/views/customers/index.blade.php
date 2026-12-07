@@ -3,28 +3,51 @@
 @section('title', 'Data Pelanggan')
 
 @section('content')
+@php
+    $levelsList = $memberLevels ?? \App\Models\MemberLevel::allOrdered();
+    $levelsMap = $levelsList->keyBy('slug');
+@endphp
 <div class="container-fluid px-0">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
             <h4 class="fw-bold mb-1">Data Pelanggan & Member</h4>
-            <p class="text-muted small mb-0">Kelola database pembeli, level keanggotaan, dan akumulasi poin loyalitas</p>
+            <p class="text-muted small mb-0">Kelola database pembeli, level keanggotaan, kode level otomatis, dan akumulasi poin loyalitas</p>
         </div>
-        <button type="button" class="btn btn-primary-custom" data-bs-toggle="modal" data-bs-target="#addCustomerModal">
-            <i class="bi bi-person-plus-fill me-1"></i> Tambah Pelanggan Baru
-        </button>
+        <div class="d-flex gap-2">
+            <a href="{{ route('member-levels.index') }}" class="btn btn-outline-primary rounded-pill px-3 d-flex align-items-center gap-1">
+                <i class="bi bi-award-fill"></i> Kelola Level Member
+            </a>
+            <button type="button" class="btn btn-primary-custom" data-bs-toggle="modal" data-bs-target="#addCustomerModal">
+                <i class="bi bi-person-plus-fill me-1"></i> Tambah Pelanggan Baru
+            </button>
+        </div>
     </div>
 
     <!-- Search Toolbar -->
     <div class="card card-custom p-3 mb-4">
-        <form method="GET" action="{{ route('customers.index') }}" class="d-flex gap-2">
-            <div class="input-group">
-                <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                <input type="text" name="search" class="form-control border-start-0" placeholder="Cari nama pelanggan, nomor HP, kode..." value="{{ request('search') }}">
+        <form method="GET" action="{{ route('customers.index') }}" class="row g-2">
+            <div class="col-12 col-md-7">
+                <div class="input-group">
+                    <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                    <input type="text" name="search" class="form-control border-start-0" placeholder="Cari nama pelanggan, nomor HP, kode (REG/RSL/DPR)..." value="{{ request('search') }}">
+                </div>
             </div>
-            <button type="submit" class="btn btn-primary-custom px-4">Cari</button>
-            @if(request('search'))
-                <a href="{{ route('customers.index') }}" class="btn btn-light border"><i class="bi bi-arrow-counterclockwise"></i></a>
-            @endif
+            <div class="col-12 col-md-3">
+                <select name="member_level" class="form-select" onchange="this.form.submit()">
+                    <option value="">Semua Level Member</option>
+                    @foreach($levelsList as $lvl)
+                        <option value="{{ $lvl->slug }}" {{ request('member_level') === $lvl->slug ? 'selected' : '' }}>
+                            {{ $lvl->name }} ({{ $lvl->code_prefix }})
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-12 col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary-custom w-100">Cari</button>
+                @if(request('search') || request('member_level'))
+                    <a href="{{ route('customers.index') }}" class="btn btn-light border"><i class="bi bi-arrow-counterclockwise"></i></a>
+                @endif
+            </div>
         </form>
     </div>
 
@@ -64,19 +87,17 @@
                             </td>
                             <td>{{ $cust->email ?? '-' }}</td>
                             <td class="text-center">
-                                @switch($cust->member_level)
-                                    @case('dapur')
-                                    @case('gold')
-                                    @case('platinum')
-                                        <span class="badge bg-warning text-dark px-3 py-1">Dapur</span>
-                                        @break
-                                    @case('reseller')
-                                    @case('silver')
-                                        <span class="badge bg-secondary text-white px-3 py-1">Reseller</span>
-                                        @break
-                                    @default
-                                        <span class="badge bg-light text-dark border px-3 py-1">Regular</span>
-                                @endswitch
+                                @php
+                                    $rawLvl = strtolower((string) $cust->member_level);
+                                    if ($rawLvl === 'silver') $rawLvl = 'reseller';
+                                    if (in_array($rawLvl, ['gold', 'platinum'])) $rawLvl = 'dapur';
+                                    $lvlObj = $levelsMap->get($rawLvl);
+                                @endphp
+                                @if($lvlObj)
+                                    <span class="badge {{ $lvlObj->badge_class }} px-3 py-1">{{ $lvlObj->name }}</span>
+                                @else
+                                    <span class="badge bg-light text-dark border px-3 py-1 text-capitalize">{{ $cust->member_level }}</span>
+                                @endif
                             </td>
                             <td class="text-center">
                                 <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill px-3 py-1">
@@ -128,9 +149,11 @@
                                                         <div class="col-6">
                                                             <label class="form-label small fw-semibold">Level Member</label>
                                                             <select name="member_level" class="form-select">
-                                                                <option value="regular" {{ $cust->member_level === 'regular' ? 'selected' : '' }}>Regular</option>
-                                                                <option value="reseller" {{ in_array($cust->member_level, ['reseller', 'silver']) ? 'selected' : '' }}>Reseller</option>
-                                                                <option value="dapur" {{ in_array($cust->member_level, ['dapur', 'gold', 'platinum']) ? 'selected' : '' }}>Dapur</option>
+                                                                @foreach($levelsList as $lvl)
+                                                                    <option value="{{ $lvl->slug }}" {{ $rawLvl === $lvl->slug ? 'selected' : '' }}>
+                                                                        {{ $lvl->name }} ({{ $lvl->code_prefix }})
+                                                                    </option>
+                                                                @endforeach
                                                             </select>
                                                         </div>
                                                     </div>
@@ -192,9 +215,11 @@
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Level Member</label>
                             <select name="member_level" class="form-select">
-                                <option value="regular">Regular</option>
-                                <option value="reseller">Reseller</option>
-                                <option value="dapur">Dapur</option>
+                                @foreach($levelsList as $lvl)
+                                    <option value="{{ $lvl->slug }}">
+                                        {{ $lvl->name }} ({{ $lvl->code_prefix }})
+                                    </option>
+                                @endforeach
                             </select>
                         </div>
                     </div>

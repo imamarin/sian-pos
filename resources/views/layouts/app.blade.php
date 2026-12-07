@@ -444,12 +444,22 @@
         </div>
 
         <div class="py-2">
+            @php
+                if (\App\Models\Permission::count() < count(\App\Models\Permission::catalog())) {
+                    \App\Models\Permission::ensureCatalogSeeded();
+                    auth()->user()->load('role.permissions');
+                }
+                $u = auth()->user();
+            @endphp
+
             <!-- Nav: Kasir POS Shortcut -->
+            @if($u->hasPermission('pos.access'))
             <div class="px-3 my-2">
                 <a href="{{ route('pos.index') }}" class="btn btn-warning w-100 fw-bold py-2 text-dark shadow-sm d-flex align-items-center justify-content-center gap-2" style="border-radius: 10px;">
                     <i class="bi bi-calculator fs-5"></i> Buka Kasir (POS)
                 </a>
             </div>
+            @endif
 
             <!-- Nav: Utama -->
             <div class="sidebar-heading">Menu Utama</div>
@@ -458,27 +468,36 @@
             </a>
 
             <!-- Nav: Shift Kasir -->
+            @if($u->hasPermission('shifts.manage'))
             <a href="{{ route('cash-shifts.index') }}" class="nav-link-custom {{ request()->routeIs('cash-shifts.*') ? 'active' : '' }}">
                 <i class="bi bi-wallet2"></i> Shift Kasir
             </a>
+            @endif
 
             <!-- Nav: Transaksi Penjualan -->
+            @if($u->hasPermission('sales.view'))
             <a href="{{ route('sales.index') }}" class="nav-link-custom {{ request()->routeIs('sales.*') && !request()->routeIs('sales.receipt') ? 'active' : '' }}">
                 <i class="bi bi-receipt"></i> Riwayat Penjualan
             </a>
+            @endif
 
             <!-- Nav: Inventori & Produk -->
-            @if(auth()->user()->hasRole(['super-admin', 'admin', 'gudang']))
+            @if($u->hasPermission(['products.view', 'products.manage', 'stocks.manage']))
             <div class="sidebar-heading">Inventori & Produk</div>
+            @if($u->hasPermission(['products.view', 'products.manage']))
             <a href="{{ route('products.index') }}" class="nav-link-custom {{ request()->routeIs('products.*') ? 'active' : '' }}">
                 <i class="bi bi-box-seam-fill"></i> Data Produk
             </a>
+            @endif
+            @if($u->hasPermission('products.manage'))
             <a href="{{ route('categories.index') }}" class="nav-link-custom {{ request()->routeIs('categories.*') ? 'active' : '' }}">
                 <i class="bi bi-tags-fill"></i> Kategori
             </a>
             <a href="{{ route('units.index') }}" class="nav-link-custom {{ request()->routeIs('units.*') ? 'active' : '' }}">
                 <i class="bi bi-rulers"></i> Satuan Produk
             </a>
+            @endif
+            @if($u->hasPermission('stocks.manage'))
             <a href="{{ route('stocks.index') }}" class="nav-link-custom {{ request()->routeIs('stocks.*') ? 'active' : '' }}">
                 <i class="bi bi-arrow-left-right"></i> Manajemen Stok
             </a>
@@ -486,44 +505,65 @@
                 <i class="bi bi-clipboard-check"></i> Stok Opname
             </a>
             @endif
+            @endif
 
             <!-- Nav: Pembelian & Supplier -->
-            @if(auth()->user()->hasRole(['super-admin', 'admin', 'gudang']))
+            @if($u->hasPermission(['purchases.manage', 'payables.manage']))
             <div class="sidebar-heading">Pembelian (PO)</div>
+            @if($u->hasPermission('purchases.manage'))
             <a href="{{ route('purchases.index') }}" class="nav-link-custom {{ request()->routeIs('purchases.*') ? 'active' : '' }}">
                 <i class="bi bi-bag-check-fill"></i> Pembelian Supplier
             </a>
+            @endif
+            @if($u->hasPermission('payables.manage'))
             <a href="{{ route('payables.index') }}" class="nav-link-custom {{ request()->routeIs('payables.*') ? 'active' : '' }}">
                 <i class="bi bi-journal-minus"></i> Hutang Supplier
             </a>
+            @endif
+            @if($u->hasPermission('purchases.manage'))
             <a href="{{ route('suppliers.index') }}" class="nav-link-custom {{ request()->routeIs('suppliers.*') ? 'active' : '' }}">
                 <i class="bi bi-truck"></i> Data Supplier
             </a>
             @endif
+            @endif
 
             <!-- Nav: Pelanggan & Retur -->
+            @if($u->hasPermission(['customers.manage', 'receivables.manage', 'returns.sales', 'returns.purchases']))
             <div class="sidebar-heading">Pelanggan & Piutang</div>
+            @if($u->hasPermission('customers.manage'))
             <a href="{{ route('customers.index') }}" class="nav-link-custom {{ request()->routeIs('customers.*') ? 'active' : '' }}">
                 <i class="bi bi-people-fill"></i> Pelanggan / Member
             </a>
+            <a href="{{ route('member-levels.index') }}" class="nav-link-custom {{ request()->routeIs('member-levels.*') ? 'active' : '' }}">
+                <i class="bi bi-award-fill"></i> Level Member
+            </a>
+            @endif
+            @if($u->hasPermission('receivables.manage'))
             <a href="{{ route('receivables.index') }}" class="nav-link-custom {{ request()->routeIs('receivables.*') ? 'active' : '' }}">
                 <i class="bi bi-journal-bookmark-fill"></i> Piutang Pelanggan
             </a>
+            @endif
+            @if($u->hasPermission('returns.sales'))
             <a href="{{ route('returns.sales.index') }}" class="nav-link-custom {{ request()->routeIs('returns.sales.*') ? 'active' : '' }}">
                 <i class="bi bi-arrow-counterclockwise"></i> Retur Penjualan
             </a>
-            @if(auth()->user()->hasRole(['super-admin', 'admin', 'gudang']))
+            @endif
+            @if($u->hasPermission('returns.purchases'))
             <a href="{{ route('returns.purchases.index') }}" class="nav-link-custom {{ request()->routeIs('returns.purchases.*') ? 'active' : '' }}">
                 <i class="bi bi-arrow-return-left"></i> Retur Pembelian
             </a>
             @endif
+            @endif
 
             <!-- Nav: Laporan -->
-            @if(auth()->user()->hasRole(['super-admin', 'admin', 'owner']))
+            @if($u->hasPermission(['reports.sales', 'reports.inventory', 'reports.finance']))
             <div class="sidebar-heading">Laporan & Audit</div>
+            @if($u->hasPermission('reports.finance'))
             <a href="{{ route('reports.income') }}" class="nav-link-custom {{ request()->routeIs('reports.income*') ? 'active' : '' }}">
                 <i class="bi bi-table"></i> Laporan Pendapatan
             </a>
+            @endif
+            @if($u->hasPermission('reports.sales'))
             <a href="{{ route('reports.sales') }}" class="nav-link-custom {{ request()->routeIs('reports.sales') ? 'active' : '' }}">
                 <i class="bi bi-graph-up"></i> Penjualan Harian
             </a>
@@ -539,9 +579,13 @@
             <a href="{{ route('reports.sales-by-cashier') }}" class="nav-link-custom {{ request()->routeIs('reports.sales-by-cashier*') ? 'active' : '' }}">
                 <i class="bi bi-person-badge"></i> Penjualan per Kasir
             </a>
+            @endif
+            @if($u->hasPermission('reports.finance'))
             <a href="{{ route('reports.finance-cash-bank') }}" class="nav-link-custom {{ request()->routeIs('reports.finance-cash-bank*') ? 'active' : '' }}">
                 <i class="bi bi-wallet2"></i> Keuangan Cash & TF
             </a>
+            @endif
+            @if($u->hasPermission('reports.inventory'))
             <a href="{{ route('reports.stock') }}" class="nav-link-custom {{ request()->routeIs('reports.stock') ? 'active' : '' }}">
                 <i class="bi bi-box2"></i> Stok Barang
             </a>
@@ -551,22 +595,30 @@
             <a href="{{ route('reports.purchases') }}" class="nav-link-custom {{ request()->routeIs('reports.purchases*') ? 'active' : '' }}">
                 <i class="bi bi-cart-dash"></i> Laporan Pembelian
             </a>
+            @endif
+            @if($u->hasPermission('reports.finance'))
             <a href="{{ route('reports.profit-loss') }}" class="nav-link-custom {{ request()->routeIs('reports.profit-loss*') ? 'active' : '' }}">
                 <i class="bi bi-cash-coin"></i> Laporan Laba Rugi
             </a>
             @endif
+            @endif
 
             <!-- Nav: Pengaturan -->
-            @if(auth()->user()->hasRole(['super-admin', 'admin']))
+            @if($u->hasPermission(['users.manage', 'settings.manage']))
             <div class="sidebar-heading">Sistem & Pengaturan</div>
-            @if(auth()->user()->isSuperAdmin())
+            @if($u->hasPermission('users.manage'))
             <a href="{{ route('users.index') }}" class="nav-link-custom {{ request()->routeIs('users.*') ? 'active' : '' }}">
                 <i class="bi bi-person-gear"></i> Kelola Pengguna
             </a>
+            <a href="{{ route('roles.index') }}" class="nav-link-custom {{ request()->routeIs('roles.*') ? 'active' : '' }}">
+                <i class="bi bi-shield-lock-fill"></i> Kelola Peran (Role)
+            </a>
             @endif
+            @if($u->hasPermission('settings.manage'))
             <a href="{{ route('settings.index') }}" class="nav-link-custom {{ request()->routeIs('settings.*') ? 'active' : '' }}">
                 <i class="bi bi-gear-fill"></i> Pengaturan Toko
             </a>
+            @endif
             @endif
 
             <div class="p-3 text-center text-white-50 small mt-4" style="font-size: 0.7rem;">
@@ -574,6 +626,42 @@
             </div>
         </div>
     </nav>
+    <script>
+        (function () {
+            const sidebar = document.getElementById('sidebar-wrapper');
+            if (!sidebar) return;
+
+            const STORAGE_KEY = 'pos_sidebar_scroll_top';
+            const savedScroll = sessionStorage.getItem(STORAGE_KEY);
+
+            if (savedScroll !== null) {
+                sidebar.scrollTop = parseInt(savedScroll, 10) || 0;
+            }
+
+            const activeLink = sidebar.querySelector('.nav-link-custom.active');
+            if (activeLink) {
+                const sidebarRect = sidebar.getBoundingClientRect();
+                const linkRect = activeLink.getBoundingClientRect();
+                const isAbove = linkRect.top < sidebarRect.top + 60;
+                const isBelow = linkRect.bottom > sidebarRect.bottom - 20;
+
+                if (savedScroll === null || isAbove || isBelow) {
+                    const offsetTop = activeLink.offsetTop - (sidebar.clientHeight / 2) + (activeLink.clientHeight / 2);
+                    sidebar.scrollTop = Math.max(0, offsetTop);
+                }
+            }
+
+            sidebar.addEventListener('scroll', function () {
+                sessionStorage.setItem(STORAGE_KEY, String(sidebar.scrollTop));
+            }, { passive: true });
+
+            sidebar.querySelectorAll('a.nav-link-custom').forEach(function (link) {
+                link.addEventListener('click', function () {
+                    sessionStorage.setItem(STORAGE_KEY, String(sidebar.scrollTop));
+                });
+            });
+        })();
+    </script>
 
     <!-- Page Content Wrapper -->
     <div id="page-content-wrapper">

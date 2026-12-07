@@ -669,9 +669,19 @@
                     <label class="form-label small fw-semibold">Nama Lengkap <span class="text-danger">*</span></label>
                     <input type="text" id="quickCustName" class="form-control" placeholder="Nama pelanggan..." required>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label small fw-semibold">Nomor WhatsApp / HP</label>
-                    <input type="text" id="quickCustPhone" class="form-control" placeholder="08xxxxxxxx">
+                <div class="row g-2 mb-3">
+                    <div class="col-7">
+                        <label class="form-label small fw-semibold">Nomor WhatsApp / HP</label>
+                        <input type="text" id="quickCustPhone" class="form-control" placeholder="08xxxxxxxx">
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small fw-semibold">Level Member</label>
+                        <select id="quickCustLevel" class="form-select">
+                            @foreach(\App\Models\MemberLevel::allOrdered() as $mLvl)
+                                <option value="{{ $mLvl->slug }}">{{ $mLvl->name }} ({{ $mLvl->code_prefix }})</option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer border-0 pt-0">
@@ -1230,14 +1240,23 @@
         grid.innerHTML = html;
     }
 
-    // Helper function to resolve tiered price based on customer level
+    // Helper function to resolve tiered price based on customer level (supports dynamic member_levels)
     function getProductPriceForLevel(p, level = '') {
         if (!p) return 0;
-        const lvl = (level || (typeof selectedCustomerLevel !== 'undefined' ? selectedCustomerLevel : 'regular')).toLowerCase();
-        if ((lvl === 'reseller' || lvl === 'silver') && p.price_silver && parseFloat(p.price_silver) > 0) {
+        let lvl = (level || (typeof selectedCustomerLevel !== 'undefined' ? selectedCustomerLevel : 'regular')).toLowerCase().trim();
+        if (lvl === 'silver') lvl = 'reseller';
+        if (lvl === 'gold') lvl = 'dapur';
+
+        if (p.resolved_member_prices && p.resolved_member_prices[lvl] && parseFloat(p.resolved_member_prices[lvl]) > 0) {
+            return parseFloat(p.resolved_member_prices[lvl]);
+        }
+        if (p.member_prices && p.member_prices[lvl] && parseFloat(p.member_prices[lvl]) > 0) {
+            return parseFloat(p.member_prices[lvl]);
+        }
+        if (lvl === 'reseller' && p.price_silver && parseFloat(p.price_silver) > 0) {
             return parseFloat(p.price_silver);
         }
-        if ((lvl === 'dapur' || lvl === 'gold') && p.price_gold && parseFloat(p.price_gold) > 0) {
+        if (lvl === 'dapur' && p.price_gold && parseFloat(p.price_gold) > 0) {
             return parseFloat(p.price_gold);
         }
         return parseFloat(p.selling_price) || 0;
@@ -2122,13 +2141,19 @@
         container.innerHTML = html;
     }
 
+    const memberLevelBadgeMap = @json(\App\Models\MemberLevel::allOrdered()->mapWithKeys(fn($l) => [$l->slug => $l->badge_class]));
+
     function getMemberBadgeClass(level) {
-        switch((level || '').toLowerCase()) {
+        let lvl = (level || '').toLowerCase().trim();
+        if (lvl === 'silver') lvl = 'reseller';
+        if (lvl === 'gold') lvl = 'dapur';
+        if (memberLevelBadgeMap && memberLevelBadgeMap[lvl]) {
+            return memberLevelBadgeMap[lvl];
+        }
+        switch(lvl) {
             case 'vip': return 'bg-dark text-warning border border-warning';
-            case 'dapur':
-            case 'gold': return 'bg-warning-subtle text-warning-emphasis border border-warning';
-            case 'reseller':
-            case 'silver': return 'bg-info-subtle text-info border border-info';
+            case 'dapur': return 'bg-warning-subtle text-warning-emphasis border border-warning';
+            case 'reseller': return 'bg-info-subtle text-info border border-info';
             default: return 'bg-primary-subtle text-primary';
         }
     }
@@ -2248,6 +2273,8 @@
     function saveQuickCustomer() {
         const name = document.getElementById('quickCustName').value.trim();
         const phone = document.getElementById('quickCustPhone').value.trim();
+        const levelEl = document.getElementById('quickCustLevel');
+        const member_level = levelEl ? levelEl.value : 'regular';
 
         if (!name) {
             alert('Nama pelanggan wajib diisi.');
@@ -2261,7 +2288,7 @@
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                 'Accept': 'application/json'
             },
-            body: JSON.stringify({ name, phone })
+            body: JSON.stringify({ name, phone, member_level })
         })
         .then(res => res.json())
         .then(res => {

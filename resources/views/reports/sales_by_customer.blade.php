@@ -155,8 +155,12 @@
                                             @endif
                                         </div>
                                     </div>
-                                    <span class="badge {{ in_array($c->member_level, ['dapur', 'gold']) ? 'bg-warning-subtle text-warning' : ($c->member_level === 'reseller' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary') }}" style="font-size: 0.65rem; text-transform: capitalize;">
-                                        {{ $c->member_level }}
+                                    @php
+                                        $reportLevelsMap = $reportLevelsMap ?? \App\Models\MemberLevel::allOrdered()->keyBy('slug');
+                                        $cLvlObj = $reportLevelsMap->get(strtolower((string) $c->member_level));
+                                    @endphp
+                                    <span class="badge {{ $cLvlObj ? $cLvlObj->badge_class : (in_array($c->member_level, ['dapur', 'gold']) ? 'bg-warning-subtle text-warning' : ($c->member_level === 'reseller' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary')) }}" style="font-size: 0.65rem; text-transform: capitalize;">
+                                        {{ $cLvlObj ? $cLvlObj->name : $c->member_level }}
                                     </span>
                                 </a>
                             @endforeach

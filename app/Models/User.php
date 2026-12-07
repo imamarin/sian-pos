@@ -72,13 +72,18 @@ class User extends Authenticatable
         return $this->role->slug === $roles;
     }
 
-    public function hasPermission(string $permissionSlug): bool
+    public function hasPermission(string|array $permissionSlugs): bool
     {
         if (!$this->role) {
             return false;
         }
 
-        return $this->role->hasPermission($permissionSlug);
+        return $this->role->hasPermission($permissionSlugs);
+    }
+
+    public function hasAnyPermission(array $permissionSlugs): bool
+    {
+        return $this->hasPermission($permissionSlugs);
     }
 
     public function isSuperAdmin(): bool

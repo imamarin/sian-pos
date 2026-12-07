@@ -50,37 +50,8 @@ class DatabaseSeeder extends Seeder
             'description' => 'Akses melihat dashboard eksekutif, audit, dan laporan keuangan',
         ]);
 
-        // 2. Permissions
-        $permissions = [
-            ['name' => 'Akses POS / Kasir', 'slug' => 'pos.access', 'group' => 'pos'],
-            ['name' => 'Kelola Produk', 'slug' => 'products.manage', 'group' => 'inventory'],
-            ['name' => 'Lihat Produk', 'slug' => 'products.view', 'group' => 'inventory'],
-            ['name' => 'Kelola Stok & Opname', 'slug' => 'stocks.manage', 'group' => 'inventory'],
-            ['name' => 'Kelola Pembelian', 'slug' => 'purchases.manage', 'group' => 'purchase'],
-            ['name' => 'Kelola Retur', 'slug' => 'returns.manage', 'group' => 'pos'],
-            ['name' => 'Lihat Laporan', 'slug' => 'reports.view', 'group' => 'reports'],
-            ['name' => 'Lihat Laba Rugi', 'slug' => 'reports.profit', 'group' => 'reports'],
-            ['name' => 'Kelola Pengguna', 'slug' => 'users.manage', 'group' => 'settings'],
-            ['name' => 'Kelola Pengaturan Toko', 'slug' => 'settings.manage', 'group' => 'settings'],
-        ];
-
-        foreach ($permissions as $perm) {
-            $createdPerm = Permission::create($perm);
-
-            // Assign permissions
-            if (in_array($createdPerm->slug, ['pos.access', 'products.view', 'returns.manage'])) {
-                $kasirRole->permissions()->attach($createdPerm->id);
-            }
-            if (in_array($createdPerm->slug, ['products.manage', 'products.view', 'stocks.manage', 'purchases.manage'])) {
-                $gudangRole->permissions()->attach($createdPerm->id);
-            }
-            if (in_array($createdPerm->slug, ['reports.view', 'reports.profit', 'products.view'])) {
-                $ownerRole->permissions()->attach($createdPerm->id);
-            }
-            if (!in_array($createdPerm->slug, ['settings.manage', 'users.manage'])) {
-                $adminRole->permissions()->attach($createdPerm->id);
-            }
-        }
+        // 2. Permissions (Sinkronkan katalog lengkap 6 grup modul)
+        Permission::ensureCatalogSeeded();
 
         // 3. Users
         $superAdmin = User::create([
@@ -192,9 +163,11 @@ class DatabaseSeeder extends Seeder
             'status' => true,
         ]);
 
-        // 7. Customers
+        // 7. Customers (Pastikan default MemberLevel tersedia)
+        \App\Models\MemberLevel::ensureDefaultsSeeded();
+
         Customer::create([
-            'code' => 'CUST-001',
+            'code' => 'REG-001',
             'name' => 'Umum / Walk-in Customer',
             'phone' => '-',
             'email' => null,
@@ -205,7 +178,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         Customer::create([
-            'code' => 'CUST-002',
+            'code' => 'DPR-001',
             'name' => 'Ahmad Fauzi',
             'phone' => '081298765432',
             'email' => 'fauzi@gmail.com',
@@ -216,7 +189,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         Customer::create([
-            'code' => 'CUST-003',
+            'code' => 'RSL-001',
             'name' => 'Siti Nurhaliza',
             'phone' => '085712345678',
             'email' => 'siti.nur@gmail.com',

@@ -82,27 +82,32 @@
                                 <small class="text-muted">Opsional &bull; Biarkan kosong jika produk ini memakai harga normal untuk level terkait.</small>
                             </div>
                         </div>
+                        @php
+                            $tierLevels = \App\Models\MemberLevel::tierPriceLevels();
+                            $resolvedPrices = $product->resolved_member_prices;
+                        @endphp
                         <div class="row g-2 pt-1">
-                            <div class="col-12 col-md-6">
-                                <label class="form-label small fw-semibold text-secondary mb-1">
-                                    <span class="badge bg-secondary-subtle text-secondary me-1">Reseller</span> Harga Reseller
-                                </label>
-                                <div class="input-group">
-                                    <span class="input-group-text bg-white">Rp</span>
-                                    <input type="text" inputmode="numeric" name="price_silver" class="form-control input-rupiah @error('price_silver') is-invalid @enderror" value="{{ old('price_silver', $product->price_silver > 0 ? (float)$product->price_silver : '') }}" placeholder="Ikut harga normal">
+                            @forelse($tierLevels as $lvl)
+                                @php
+                                    $existingTierPrice = $resolvedPrices[$lvl->slug] ?? null;
+                                @endphp
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">
+                                        <span class="badge {{ $lvl->badge_class }} me-1">{{ $lvl->name }} ({{ $lvl->code_prefix }})</span> Harga {{ $lvl->name }}
+                                    </label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white">Rp</span>
+                                        <input type="text"
+                                               inputmode="numeric"
+                                               name="member_prices[{{ $lvl->slug }}]"
+                                               class="form-control input-rupiah"
+                                               value="{{ old('member_prices.' . $lvl->slug, $existingTierPrice > 0 ? (float) $existingTierPrice : '') }}"
+                                               placeholder="Ikut harga normal">
+                                    </div>
                                 </div>
-                                @error('price_silver') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
-                            </div>
-                            <div class="col-12 col-md-6">
-                                <label class="form-label small fw-semibold text-warning mb-1">
-                                    <span class="badge bg-warning-subtle text-warning me-1">Dapur</span> Harga Dapur
-                                </label>
-                                <div class="input-group">
-                                    <span class="input-group-text bg-white">Rp</span>
-                                    <input type="text" inputmode="numeric" name="price_gold" class="form-control input-rupiah @error('price_gold') is-invalid @enderror" value="{{ old('price_gold', $product->price_gold > 0 ? (float)$product->price_gold : '') }}" placeholder="Ikut harga normal">
-                                </div>
-                                @error('price_gold') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
-                            </div>
+                            @empty
+                                <div class="col-12 small text-muted">Belum ada level member dengan harga khusus.</div>
+                            @endforelse
                         </div>
                     </div>
                 </div>

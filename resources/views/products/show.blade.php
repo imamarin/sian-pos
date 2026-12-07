@@ -100,18 +100,23 @@
                     </div>
                 </div>
 
-                @if($product->price_silver || $product->price_gold)
+                @php
+                    $tierLevels = \App\Models\MemberLevel::tierPriceLevels();
+                    $resolvedPrices = $product->resolved_member_prices;
+                @endphp
+                @if($product->hasAnyMemberPrice())
                     <div class="p-3 bg-light rounded-3 border mt-3">
                         <small class="fw-bold text-dark d-block mb-2"><i class="bi bi-award-fill text-warning me-1"></i> Harga Khusus Member:</small>
                         <div class="row g-2">
-                            <div class="col-6">
-                                <span class="badge bg-info-subtle text-info border border-info-subtle mb-1">Reseller</span>
-                                <div class="fw-bold text-dark small">{{ $product->price_silver > 0 ? 'Rp ' . number_format($product->price_silver, 0, ',', '.') : 'Harga Normal' }}</div>
-                            </div>
-                            <div class="col-6">
-                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mb-1">Dapur</span>
-                                <div class="fw-bold text-dark small">{{ $product->price_gold > 0 ? 'Rp ' . number_format($product->price_gold, 0, ',', '.') : 'Harga Normal' }}</div>
-                            </div>
+                            @foreach($tierLevels as $lvl)
+                                @php
+                                    $lvlPrice = $resolvedPrices[$lvl->slug] ?? 0;
+                                @endphp
+                                <div class="col-6">
+                                    <span class="badge {{ $lvl->badge_class }} mb-1">{{ $lvl->name }}</span>
+                                    <div class="fw-bold text-dark small">{{ $lvlPrice > 0 ? 'Rp ' . number_format($lvlPrice, 0, ',', '.') : 'Harga Normal' }}</div>
+                                </div>
+                            @endforeach
                         </div>
                     </div>
                 @endif

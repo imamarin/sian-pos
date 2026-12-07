@@ -27,12 +27,14 @@ class Product extends Model
         'price_silver',
         'price_gold',
         'price_platinum',
+        'member_prices',
     ];
 
     protected $appends = [
         'has_discount',
         'unit_discount',
         'final_price',
+        'resolved_member_prices',
     ];
 
     protected function casts(): array
@@ -43,6 +45,7 @@ class Product extends Model
             'price_silver' => 'decimal:2',
             'price_gold' => 'decimal:2',
             'price_platinum' => 'decimal:2',
+            'member_prices' => 'array',
             'discount_value' => 'decimal:2',
             'stock' => 'float',
             'min_stock' => 'float',
@@ -50,15 +53,47 @@ class Product extends Model
         ];
     }
 
+    public function getResolvedMemberPricesAttribute(): array
+    {
+        $raw = is_array($this->member_prices) ? $this->member_prices : [];
+        $prices = [];
+
+        foreach ($raw as $slug => $val) {
+            $num = (float) $val;
+            if ($num > 0) {
+                $prices[strtolower((string) $slug)] = $num;
+            }
+        }
+
+        if (!is_null($this->price_silver) && (float) $this->price_silver > 0 && !isset($prices['reseller'])) {
+            $prices['reseller'] = (float) $this->price_silver;
+        }
+        if (!is_null($this->price_gold) && (float) $this->price_gold > 0 && !isset($prices['dapur'])) {
+            $prices['dapur'] = (float) $this->price_gold;
+        }
+
+        return $prices;
+    }
+
+    public function hasAnyMemberPrice(): bool
+    {
+        return !empty($this->resolved_member_prices);
+    }
+
     public function getPriceForLevel(?string $level): float
     {
         $normalized = strtolower(trim((string) $level));
-        if (in_array($normalized, ['reseller', 'silver'], true) && !is_null($this->price_silver) && (float) $this->price_silver > 0) {
-            return (float) $this->price_silver;
+        if ($normalized === 'silver') {
+            $normalized = 'reseller';
+        } elseif ($normalized === 'gold') {
+            $normalized = 'dapur';
         }
-        if (in_array($normalized, ['dapur', 'gold'], true) && !is_null($this->price_gold) && (float) $this->price_gold > 0) {
-            return (float) $this->price_gold;
+
+        $prices = $this->resolved_member_prices;
+        if (isset($prices[$normalized]) && (float) $prices[$normalized] > 0) {
+            return (float) $prices[$normalized];
         }
+
         return (float) $this->selling_price;
     }
 

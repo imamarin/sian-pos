@@ -1186,7 +1186,147 @@ class DebtSystemTest extends TestCase
         $this->assertNotNull($cashIn);
         $this->assertEquals(5000.0, (float) $cashIn->amount);
     }
+
+    public function test_dynamic_role_and_permission_management_controls_route_and_menu_access(): void
+    {
+        $admin = User::where('username', 'admin')->first();
+        \App\Models\Permission::ensureCatalogSeeded();
+
+        $posPerm = \App\Models\Permission::where('slug', 'pos.access')->firstOrFail();
+        $salesReportPerm = \App\Models\Permission::where('slug', 'reports.sales')->firstOrFail();
+        $financeReportPerm = \App\Models\Permission::where('slug', 'reports.finance')->firstOrFail();
+
+        // 1. Admin creates a new custom Role "Supervisor" with only pos.access & reports.sales
+        $this->actingAs($admin)->post(route('roles.store'), [
+            'name' => 'Supervisor Toko',
+            'description' => 'Pengawas operasional kasir & penjualan',
+            'permissions' => [$posPerm->id, $salesReportPerm->id],
+        ])->assertRedirect(route('roles.index'));
+
+        $supervisorRole = \App\Models\Role::where('slug', 'supervisor-toko')->first();
+        $this->assertNotNull($supervisorRole);
+        $this->assertTrue($supervisorRole->hasPermission('pos.access'));
+        $this->assertTrue($supervisorRole->hasPermission('reports.sales'));
+        $this->assertFalse($supervisorRole->hasPermission('reports.finance'));
+
+        // 2. Create user with Supervisor role
+        $supervisorUser = User::create([
+            'role_id' => $supervisorRole->id,
+            'name' => 'Budi Supervisor',
+            'username' => 'supervisor1',
+            'password' => bcrypt('password'),
+            'status' => true,
+        ]);
+
+        // 3. Supervisor can access POS and Sales Report, but is forbidden (403) from Profit Loss Report & Settings
+        $this->actingAs($supervisorUser)->get(route('reports.sales'))->assertStatus(200);
+        $this->actingAs($supervisorUser)->get(route('reports.profit-loss'))->assertStatus(403);
+        $this->actingAs($supervisorUser)->get(route('settings.index'))->assertStatus(403);
+
+        // 4. Admin updates Supervisor role to add reports.finance permission
+        $this->actingAs($admin)->put(route('roles.update', $supervisorRole->id), [
+            'name' => 'Supervisor Toko',
+            'description' => 'Diperbarui dengan akses laporan keuangan',
+            'permissions' => [$posPerm->id, $salesReportPerm->id, $financeReportPerm->id],
+        ])->assertRedirect(route('roles.index'));
+
+        $supervisorUser->refresh()->load('role.permissions');
+        $this->actingAs($supervisorUser)->get(route('reports.profit-loss'))->assertStatus(200);
+
+        // 5. Cannot delete role while still assigned to a user
+        $this->actingAs($admin)->delete(route('roles.destroy', $supervisorRole->id));
+        $this->assertNotNull(\App\Models\Role::find($supervisorRole->id));
+
+        // 6. After reassigning user, custom role can be deleted
+        $supervisorUser->delete();
+        $this->actingAs($admin)->delete(route('roles.destroy', $supervisorRole->id))
+            ->assertRedirect(route('roles.index'));
+        $this->assertNull(\App\Models\Role::find($supervisorRole->id));
+    }
+
+    public function test_dynamic_member_levels_crud_per_level_customer_codes_and_product_pricing(): void
+    {
+        $admin = User::where('username', 'admin')->first();
+
+        // 1. Seeded customers have REG-001, DPR-001, RSL-001; new customers get sequential per-level code
+        $this->actingAs($admin)->post(route('customers.store'), [
+            'name' => 'Reseller Kedua',
+            'member_level' => 'reseller',
+        ])->assertSessionHasNoErrors();
+
+        $reseller2 = Customer::where('name', 'Reseller Kedua')->firstOrFail();
+        $this->assertEquals('RSL-002', $reseller2->code);
+
+        // 2. Create a new dynamic Member Level "Agen" with prefix "AGN"
+        $this->actingAs($admin)->post(route('member-levels.store'), [
+            'name' => 'Agen',
+            'code_prefix' => 'AGN',
+            'badge_color' => 'success',
+            'description' => 'Mitra agen partai besar',
+            'can_have_special_price' => '1',
+        ])->assertRedirect(route('member-levels.index'));
+
+        $agenLevel = \App\Models\MemberLevel::where('slug', 'agen')->first();
+        $this->assertNotNull($agenLevel);
+        $this->assertEquals('AGN', $agenLevel->code_prefix);
+
+        // 3. Create new customer in "agen" level -> gets AGN-001
+        $this->actingAs($admin)->post(route('customers.store'), [
+            'name' => 'Agen Pertama',
+            'member_level' => 'agen',
+        ])->assertSessionHasNoErrors();
+
+        $agen1 = Customer::where('name', 'Agen Pertama')->firstOrFail();
+        $this->assertEquals('AGN-001', $agen1->code);
+
+        // 4. Move Reseller Kedua (RSL-002) to "agen" level -> automatically gets AGN-002
+        $this->actingAs($admin)->put(route('customers.update', $reseller2->id), [
+            'name' => 'Reseller Jadi Agen',
+            'member_level' => 'agen',
+            'status' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertEquals('AGN-002', $reseller2->fresh()->code);
+
+        // 5. Product dynamic member price for "agen" is applied in getPriceForLevel and POS checkout
+        $product = Product::first();
+        $product->update([
+            'selling_price' => 20000,
+            'member_prices' => [
+                'reseller' => 18000,
+                'dapur' => 16500,
+                'agen' => 14000,
+            ],
+        ]);
+
+        $this->assertEquals(14000.0, $product->fresh()->getPriceForLevel('agen'));
+
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $agen1->id,
+            'payment_method' => 'cash',
+            'paid_amount' => 14000,
+            'items' => [
+                ['product_id' => $product->id, 'qty' => 1],
+            ],
+        ])->assertStatus(200);
+
+        $sale = Sale::latest('id')->first();
+        $this->assertEquals(14000.0, (float) $sale->grand_total);
+
+        // 6. Changing code_prefix of "Agen" from AGN to GRS automatically updates customer codes to GRS-001, GRS-002
+        $this->actingAs($admin)->put(route('member-levels.update', $agenLevel->id), [
+            'name' => 'Agen Grosir',
+            'code_prefix' => 'GRS',
+            'badge_color' => 'success',
+            'can_have_special_price' => '1',
+        ])->assertRedirect(route('member-levels.index'));
+
+        $this->assertEquals('GRS-001', $agen1->fresh()->code);
+        $this->assertEquals('GRS-002', $reseller2->fresh()->code);
+    }
 }
+
+
 
 
 

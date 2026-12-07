@@ -25,12 +25,14 @@ class Role extends Model
         return $this->belongsToMany(Permission::class, 'role_permissions');
     }
 
-    public function hasPermission(string $permissionSlug): bool
+    public function hasPermission(string|array $permissionSlugs): bool
     {
         if ($this->slug === 'super-admin') {
             return true;
         }
 
-        return $this->permissions->contains('slug', $permissionSlug);
+        $slugs = is_array($permissionSlugs) ? $permissionSlugs : [$permissionSlugs];
+
+        return $this->permissions->whereIn('slug', $slugs)->isNotEmpty();
     }
 }

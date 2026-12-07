@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\MemberLevelController;
 use App\Http\Controllers\PayableController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\PurchaseReturnController;
 use App\Http\Controllers\ReceivableController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SaleReturnController;
 use App\Http\Controllers\SettingController;
@@ -44,14 +46,14 @@ Route::middleware('auth')->group(function () {
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
 
     // POS / Terminal Kasir
-    Route::prefix('pos')->name('pos.')->group(function () {
+    Route::prefix('pos')->name('pos.')->middleware('permission:pos.access')->group(function () {
         Route::get('/', [PosController::class, 'index'])->name('index');
         Route::get('/search-product', [PosController::class, 'searchProduct'])->name('search');
         Route::post('/checkout', [PosController::class, 'checkout'])->name('checkout');
     });
 
     // Shift Kasir
-    Route::prefix('cash-shifts')->name('cash-shifts.')->group(function () {
+    Route::prefix('cash-shifts')->name('cash-shifts.')->middleware('permission:shifts.manage,pos.access')->group(function () {
         Route::get('/', [CashShiftController::class, 'index'])->name('index');
         Route::get('/current', [CashShiftController::class, 'current'])->name('current');
         Route::post('/open', [CashShiftController::class, 'openShift'])->name('open');
@@ -59,10 +61,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/{cashShift}', [CashShiftController::class, 'show'])->name('show');
     });
 
-    Route::post('/cash-transactions', [CashTransactionController::class, 'store'])->name('cash-transactions.store');
+    Route::post('/cash-transactions', [CashTransactionController::class, 'store'])
+        ->middleware('permission:shifts.manage,pos.access')
+        ->name('cash-transactions.store');
 
     // Riwayat Penjualan & Cetak Struk
-    Route::prefix('sales')->name('sales.')->group(function () {
+    Route::prefix('sales')->name('sales.')->middleware('permission:sales.view,pos.access')->group(function () {
         Route::get('/', [SaleController::class, 'index'])->name('index');
         Route::get('/{sale}', [SaleController::class, 'show'])->name('show');
         Route::get('/{sale}/receipt', [SaleController::class, 'printReceipt'])->name('receipt');
@@ -70,34 +74,49 @@ Route::middleware('auth')->group(function () {
     });
 
     // Inventori & Produk
-    Route::get('/products/export/excel', [ProductController::class, 'exportExcel'])->name('products.export.excel');
-    Route::match(['get', 'post'], '/products/print-barcode', [ProductController::class, 'printBarcode'])->name('products.barcode');
-    Route::resource('products', ProductController::class);
-    Route::resource('categories', CategoryController::class);
-    Route::resource('units', UnitController::class);
+    Route::middleware('permission:products.view,products.manage')->group(function () {
+        Route::get('/products/export/excel', [ProductController::class, 'exportExcel'])->name('products.export.excel');
+        Route::match(['get', 'post'], '/products/print-barcode', [ProductController::class, 'printBarcode'])->name('products.barcode');
+        Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+    });
+    Route::middleware('permission:products.manage')->group(function () {
+        Route::resource('products', ProductController::class)->except(['index', 'show']);
+        Route::resource('categories', CategoryController::class);
+        Route::resource('units', UnitController::class);
+    });
+    Route::get('/products/{product}', [ProductController::class, 'show'])
+        ->middleware('permission:products.view,products.manage')
+        ->name('products.show');
 
     // Manajemen Stok
-    Route::get('/stocks', [StockController::class, 'index'])->name('stocks.index');
-    Route::get('/stocks/{product}/card', [StockController::class, 'stockCard'])->name('stocks.card');
-    Route::resource('stock-opnames', StockOpnameController::class);
+    Route::middleware('permission:stocks.manage')->group(function () {
+        Route::get('/stocks', [StockController::class, 'index'])->name('stocks.index');
+        Route::get('/stocks/{product}/card', [StockController::class, 'stockCard'])->name('stocks.card');
+        Route::resource('stock-opnames', StockOpnameController::class);
+    });
 
     // Pembelian (PO) & Supplier
-    Route::resource('purchases', PurchaseController::class);
-    Route::resource('suppliers', SupplierController::class);
+    Route::middleware('permission:purchases.manage')->group(function () {
+        Route::resource('purchases', PurchaseController::class);
+        Route::resource('suppliers', SupplierController::class);
+    });
 
     // Hutang Supplier (Accounts Payable)
-    Route::prefix('payables')->name('payables.')->group(function () {
+    Route::prefix('payables')->name('payables.')->middleware('permission:payables.manage,purchases.manage')->group(function () {
         Route::get('/', [PayableController::class, 'index'])->name('index');
         Route::get('/payments/{payment}/receipt', [PayableController::class, 'printPaymentReceipt'])->name('payment.receipt');
         Route::get('/{supplier}', [PayableController::class, 'show'])->name('show');
         Route::post('/{supplier}/pay', [PayableController::class, 'storePayment'])->name('pay');
     });
 
-    // Pelanggan & Retur
-    Route::resource('customers', CustomerController::class);
+    // Pelanggan, Level Member & Retur
+    Route::middleware('permission:customers.manage,pos.access')->group(function () {
+        Route::resource('customers', CustomerController::class);
+        Route::resource('member-levels', MemberLevelController::class)->except(['create', 'show', 'edit']);
+    });
 
     // Piutang Pelanggan (Accounts Receivable)
-    Route::prefix('receivables')->name('receivables.')->group(function () {
+    Route::prefix('receivables')->name('receivables.')->middleware('permission:receivables.manage')->group(function () {
         Route::get('/', [ReceivableController::class, 'index'])->name('index');
         Route::get('/payments/{payment}/receipt', [ReceivableController::class, 'printPaymentReceipt'])->name('payment.receipt');
         Route::get('/{customer}', [ReceivableController::class, 'show'])->name('show');
@@ -106,60 +125,61 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('returns/sales', SaleReturnController::class)
         ->names('returns.sales')
-        ->parameters(['sales' => 'saleReturn']);
+        ->parameters(['sales' => 'saleReturn'])
+        ->middleware('permission:returns.sales');
     Route::resource('returns/purchases', PurchaseReturnController::class)
         ->names('returns.purchases')
-        ->parameters(['purchases' => 'purchaseReturn']);
+        ->parameters(['purchases' => 'purchaseReturn'])
+        ->middleware('permission:returns.purchases');
 
     // Laporan & Rekapitulasi
     Route::prefix('reports')->name('reports.')->group(function () {
-        // Laporan Utama Eksisting
-        Route::get('/sales', [ReportController::class, 'sales'])->name('sales');
-        Route::get('/sales/pdf', [ReportController::class, 'exportSalesPdf'])->name('sales.pdf');
-        Route::get('/purchases', [ReportController::class, 'purchases'])->name('purchases');
-        Route::get('/purchases/pdf', [ReportController::class, 'exportPurchasesPdf'])->name('purchases.pdf');
-        Route::get('/profit-loss', [ReportController::class, 'profitLoss'])->name('profit-loss');
-        Route::get('/profit-loss/pdf', [ReportController::class, 'exportProfitLossPdf'])->name('profit-loss.pdf');
-        Route::get('/stock', [ReportController::class, 'stock'])->name('stock');
-        Route::get('/stock/pdf', [ReportController::class, 'exportStockPdf'])->name('stock.pdf');
+        // Laporan Penjualan (reports.sales)
+        Route::middleware('permission:reports.sales')->group(function () {
+            Route::get('/sales', [ReportController::class, 'sales'])->name('sales');
+            Route::get('/sales/pdf', [ReportController::class, 'exportSalesPdf'])->name('sales.pdf');
+            Route::get('/sales-by-product', [ReportController::class, 'salesByProduct'])->name('sales-by-product');
+            Route::get('/sales-by-product/pdf', [ReportController::class, 'exportSalesByProductPdf'])->name('sales-by-product.pdf');
+            Route::get('/sales-by-turnover', [ReportController::class, 'salesByTurnover'])->name('sales-by-turnover');
+            Route::get('/sales-by-turnover/pdf', [ReportController::class, 'exportSalesByTurnoverPdf'])->name('sales-by-turnover.pdf');
+            Route::get('/sales-by-customer', [ReportController::class, 'salesByCustomer'])->name('sales-by-customer');
+            Route::get('/sales-by-customer/pdf', [ReportController::class, 'exportSalesByCustomerPdf'])->name('sales-by-customer.pdf');
+            Route::get('/sales-by-cashier', [ReportController::class, 'salesByCashier'])->name('sales-by-cashier');
+            Route::get('/sales-by-cashier/pdf', [ReportController::class, 'exportSalesByCashierPdf'])->name('sales-by-cashier.pdf');
+        });
 
-        // 1. Laporan Stok (Penyusutan)
-        Route::get('/stock-shrinkage', [ReportController::class, 'stockShrinkage'])->name('stock-shrinkage');
-        Route::get('/stock-shrinkage/pdf', [ReportController::class, 'exportStockShrinkagePdf'])->name('stock-shrinkage.pdf');
+        // Laporan Stok & Pembelian (reports.inventory)
+        Route::middleware('permission:reports.inventory')->group(function () {
+            Route::get('/purchases', [ReportController::class, 'purchases'])->name('purchases');
+            Route::get('/purchases/pdf', [ReportController::class, 'exportPurchasesPdf'])->name('purchases.pdf');
+            Route::get('/stock', [ReportController::class, 'stock'])->name('stock');
+            Route::get('/stock/pdf', [ReportController::class, 'exportStockPdf'])->name('stock.pdf');
+            Route::get('/stock-shrinkage', [ReportController::class, 'stockShrinkage'])->name('stock-shrinkage');
+            Route::get('/stock-shrinkage/pdf', [ReportController::class, 'exportStockShrinkagePdf'])->name('stock-shrinkage.pdf');
+        });
 
-        // 2. Laporan Penjualan per Item Produk
-        Route::get('/sales-by-product', [ReportController::class, 'salesByProduct'])->name('sales-by-product');
-        Route::get('/sales-by-product/pdf', [ReportController::class, 'exportSalesByProductPdf'])->name('sales-by-product.pdf');
-
-        // 3. Laporan Penjualan per Omset (Tren & Rekap Omset)
-        Route::get('/sales-by-turnover', [ReportController::class, 'salesByTurnover'])->name('sales-by-turnover');
-        Route::get('/sales-by-turnover/pdf', [ReportController::class, 'exportSalesByTurnoverPdf'])->name('sales-by-turnover.pdf');
-
-        // 4. Laporan Penjualan per Customer
-        Route::get('/sales-by-customer', [ReportController::class, 'salesByCustomer'])->name('sales-by-customer');
-        Route::get('/sales-by-customer/pdf', [ReportController::class, 'exportSalesByCustomerPdf'])->name('sales-by-customer.pdf');
-
-        // 5. Laporan Keuangan Cash & TF (Kas & Bank)
-        Route::get('/finance-cash-bank', [ReportController::class, 'financeCashBank'])->name('finance-cash-bank');
-        Route::get('/finance-cash-bank/pdf', [ReportController::class, 'exportFinanceCashBankPdf'])->name('finance-cash-bank.pdf');
-
-        // 6. Laporan Penjualan per Kasir
-        Route::get('/sales-by-cashier', [ReportController::class, 'salesByCashier'])->name('sales-by-cashier');
-        Route::get('/sales-by-cashier/pdf', [ReportController::class, 'exportSalesByCashierPdf'])->name('sales-by-cashier.pdf');
-
-        // 7. Laporan Pendapatan Harian
-        Route::get('/income', [ReportController::class, 'income'])->name('income');
-        Route::get('/income/pdf', [ReportController::class, 'exportIncomePdf'])->name('income.pdf');
-
-        // 8. Laporan Alokasi Laba Kotor
-        Route::get('/profit-allocation', [ReportController::class, 'profitAllocation'])->name('profit-allocation');
-        Route::post('/profit-allocation/credits', [ReportController::class, 'saveProfitAllocationCredits'])->name('profit-allocation.save-credits');
-        Route::get('/profit-allocation/pdf', [ReportController::class, 'exportProfitAllocationPdf'])->name('profit-allocation.pdf');
+        // Laporan Keuangan & Laba Rugi (reports.finance)
+        Route::middleware('permission:reports.finance')->group(function () {
+            Route::get('/profit-loss', [ReportController::class, 'profitLoss'])->name('profit-loss');
+            Route::get('/profit-loss/pdf', [ReportController::class, 'exportProfitLossPdf'])->name('profit-loss.pdf');
+            Route::get('/finance-cash-bank', [ReportController::class, 'financeCashBank'])->name('finance-cash-bank');
+            Route::get('/finance-cash-bank/pdf', [ReportController::class, 'exportFinanceCashBankPdf'])->name('finance-cash-bank.pdf');
+            Route::get('/income', [ReportController::class, 'income'])->name('income');
+            Route::get('/income/pdf', [ReportController::class, 'exportIncomePdf'])->name('income.pdf');
+            Route::get('/profit-allocation', [ReportController::class, 'profitAllocation'])->name('profit-allocation');
+            Route::post('/profit-allocation/credits', [ReportController::class, 'saveProfitAllocationCredits'])->name('profit-allocation.save-credits');
+            Route::get('/profit-allocation/pdf', [ReportController::class, 'exportProfitAllocationPdf'])->name('profit-allocation.pdf');
+        });
     });
 
-    // Pengaturan Toko & Manajemen Pengguna (Admin & Super Admin)
-    Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
-    Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');
+    // Pengaturan Toko & Manajemen Pengguna / Role
+    Route::middleware('permission:settings.manage')->group(function () {
+        Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
+        Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');
+    });
 
-    Route::resource('users', UserController::class);
+    Route::middleware('permission:users.manage')->group(function () {
+        Route::resource('users', UserController::class);
+        Route::resource('roles', RoleController::class)->except(['create', 'show', 'edit']);
+    });
 });

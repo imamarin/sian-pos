@@ -37,4 +37,9 @@ class Customer extends Model
     {
         return $this->hasMany(ReceivablePayment::class);
     }
+
+    public function levelConfig()
+    {
+        return $this->belongsTo(MemberLevel::class, 'member_level', 'slug');
+    }
 }
