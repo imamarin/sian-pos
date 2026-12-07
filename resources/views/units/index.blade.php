@@ -33,9 +33,11 @@
                             <td class="fw-semibold text-dark">{{ $u->name }}</td>
                             <td><span class="badge bg-secondary-subtle text-secondary px-3 py-1">{{ $u->short_name ?? '-' }}</span></td>
                             <td class="text-center">
-                                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
-                                    {{ $u->products_count }} Produk
-                                </span>
+                                <a href="{{ route('products.index', ['unit_id' => $u->id]) }}"
+                                   class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 text-decoration-none d-inline-flex align-items-center gap-1"
+                                   title="Klik untuk melihat daftar produk dengan satuan {{ $u->name }}">
+                                    {{ $u->products_count }} Produk <i class="bi bi-arrow-right-short"></i>
+                                </a>
                             </td>
                             <td class="text-center">
                                 <div class="btn-group btn-group-sm">

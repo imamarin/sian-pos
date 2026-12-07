@@ -274,6 +274,18 @@
             margin-left: 0;
         }
 
+        /* Mobile Sidebar Backdrop */
+        #sidebarBackdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(2px);
+            z-index: 1035;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+
         @media (max-width: 991.98px) {
             #sidebar-wrapper {
                 margin-left: -255px;
@@ -281,6 +293,13 @@
             #sidebar-wrapper.toggled,
             body.sidebar-mobile-open #sidebar-wrapper {
                 margin-left: 0;
+            }
+            body.sidebar-mobile-open {
+                overflow: hidden;
+            }
+            body.sidebar-mobile-open #sidebarBackdrop {
+                display: block;
+                opacity: 1;
             }
             #page-content-wrapper {
                 margin-left: 0;
@@ -291,6 +310,7 @@
         @media print {
             /* Hide all web interface components */
             #sidebar-wrapper,
+            #sidebarBackdrop,
             .top-navbar,
             .btn,
             button,
@@ -431,16 +451,26 @@
 </head>
 <body class="@yield('body-class', '')">
 
+    <!-- Mobile Sidebar Overlay Backdrop -->
+    <div id="sidebarBackdrop" aria-hidden="true"></div>
+
     <!-- Sidebar Wrapper -->
     <nav id="sidebar-wrapper">
         <div class="sidebar-brand">
             <div class="sidebar-brand-icon">
                 <i class="bi bi-cart-check-fill"></i>
             </div>
-            <div>
-                <div class="fw-bold text-white fs-6 lh-1">{{ \App\Models\Setting::get('store_name', 'Kasir POS') }}</div>
+            <div class="flex-grow-1 min-w-0">
+                <div class="fw-bold text-white fs-6 lh-1 text-truncate">{{ \App\Models\Setting::get('store_name', 'Kasir POS') }}</div>
                 <small class="text-white-50" style="font-size: 0.75rem;">Point of Sale System</small>
             </div>
+            <button type="button"
+                    id="sidebarCloseBtn"
+                    class="btn btn-sm text-white-50 d-lg-none p-1 ms-auto border-0"
+                    title="Tutup Menu"
+                    aria-label="Tutup Menu Sidebar">
+                <i class="bi bi-x-lg fs-5"></i>
+            </button>
         </div>
 
         <div class="py-2">
@@ -498,8 +528,11 @@
             </a>
             @endif
             @if($u->hasPermission('stocks.manage'))
-            <a href="{{ route('stocks.index') }}" class="nav-link-custom {{ request()->routeIs('stocks.*') ? 'active' : '' }}">
+            <a href="{{ route('stocks.index') }}" class="nav-link-custom {{ request()->routeIs('stocks.index') || request()->routeIs('stocks.card') ? 'active' : '' }}">
                 <i class="bi bi-arrow-left-right"></i> Manajemen Stok
+            </a>
+            <a href="{{ route('stocks.history') }}" class="nav-link-custom {{ request()->routeIs('stocks.history*') ? 'active' : '' }}">
+                <i class="bi bi-clock-history"></i> Histori Keluar Masuk
             </a>
             <a href="{{ route('stock-opnames.index') }}" class="nav-link-custom {{ request()->routeIs('stock-opnames.*') ? 'active' : '' }}">
                 <i class="bi bi-clipboard-check"></i> Stok Opname
@@ -508,11 +541,25 @@
             @endif
 
             <!-- Nav: Pembelian & Supplier -->
-            @if($u->hasPermission(['purchases.manage', 'payables.manage']))
+            @if($u->hasPermission(['purchases.manage', 'purchases.receive', 'payables.manage']))
             <div class="sidebar-heading">Pembelian (PO)</div>
             @if($u->hasPermission('purchases.manage'))
             <a href="{{ route('purchases.index') }}" class="nav-link-custom {{ request()->routeIs('purchases.*') ? 'active' : '' }}">
                 <i class="bi bi-bag-check-fill"></i> Pembelian Supplier
+            </a>
+            @endif
+            @if($u->hasPermission(['purchases.receive', 'purchases.manage', 'stocks.manage']))
+            @php
+                $pendingOwnerPoCount = \Illuminate\Support\Facades\Schema::hasColumn('purchases', 'receive_status')
+                    ? \App\Models\Purchase::whereIn('receive_status', ['pending', 'partial'])->count()
+                    : 0;
+            @endphp
+            <a href="{{ route('purchase-receipts.index') }}" class="nav-link-custom {{ request()->routeIs('purchase-receipts.*') ? 'active' : '' }}">
+                <i class="bi bi-box-arrow-in-down"></i>
+                <span class="flex-grow-1">Pengambilan Gudang</span>
+                @if($pendingOwnerPoCount > 0)
+                    <span class="badge bg-warning text-dark rounded-pill" style="font-size: 0.7rem;">{{ $pendingOwnerPoCount }}</span>
+                @endif
             </a>
             @endif
             @if($u->hasPermission('payables.manage'))
@@ -825,15 +872,61 @@
     <script>
         // Sidebar Toggle for Desktop and Mobile
         const sidebarToggle = document.getElementById('sidebarToggle');
+        const sidebarWrapper = document.getElementById('sidebar-wrapper');
+        const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+        const sidebarCloseBtn = document.getElementById('sidebarCloseBtn');
+
+        function closeMobileSidebar() {
+            if (sidebarWrapper) {
+                sidebarWrapper.classList.remove('toggled');
+            }
+            document.body.classList.remove('sidebar-mobile-open');
+        }
+
+        function toggleMobileSidebar() {
+            const isOpen = document.body.classList.contains('sidebar-mobile-open') ||
+                (sidebarWrapper && sidebarWrapper.classList.contains('toggled'));
+            if (isOpen) {
+                closeMobileSidebar();
+            } else {
+                if (sidebarWrapper) {
+                    sidebarWrapper.classList.add('toggled');
+                }
+                document.body.classList.add('sidebar-mobile-open');
+            }
+        }
+
         if (sidebarToggle) {
-            sidebarToggle.addEventListener('click', function () {
+            sidebarToggle.addEventListener('click', function (e) {
+                e.stopPropagation();
                 if (window.innerWidth >= 992) {
                     document.body.classList.toggle('sidebar-collapsed');
                 } else {
-                    document.getElementById('sidebar-wrapper').classList.toggle('toggled');
+                    toggleMobileSidebar();
                 }
             });
         }
+
+        if (sidebarCloseBtn) {
+            sidebarCloseBtn.addEventListener('click', closeMobileSidebar);
+        }
+
+        if (sidebarBackdrop) {
+            sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+        }
+
+        // Tutup sidebar mobile jika klik di luar sidebar, tekan ESC, atau resize ke desktop
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && document.body.classList.contains('sidebar-mobile-open')) {
+                closeMobileSidebar();
+            }
+        });
+
+        window.addEventListener('resize', function () {
+            if (window.innerWidth >= 992 && document.body.classList.contains('sidebar-mobile-open')) {
+                closeMobileSidebar();
+            }
+        });
 
         // Global Rupiah Currency Formatter for .input-rupiah
         function formatRupiahString(value) {

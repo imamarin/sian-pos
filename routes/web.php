@@ -10,6 +10,7 @@ use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseController;
+use App\Http\Controllers\PurchaseReceiptController;
 use App\Http\Controllers\PurchaseReturnController;
 use App\Http\Controllers\ReceivableController;
 use App\Http\Controllers\ReportController;
@@ -88,10 +89,15 @@ Route::middleware('auth')->group(function () {
         ->middleware('permission:products.view,products.manage')
         ->name('products.show');
 
-    // Manajemen Stok
-    Route::middleware('permission:stocks.manage')->group(function () {
+    // Manajemen Stok & Histori Keluar Masuk
+    Route::middleware('permission:stocks.manage,reports.inventory')->group(function () {
         Route::get('/stocks', [StockController::class, 'index'])->name('stocks.index');
+        Route::get('/stocks/history', [StockController::class, 'history'])->name('stocks.history');
+        Route::get('/stocks/history/pdf', [StockController::class, 'exportHistoryPdf'])->name('stocks.history.pdf');
         Route::get('/stocks/{product}/card', [StockController::class, 'stockCard'])->name('stocks.card');
+    });
+    Route::middleware('permission:stocks.manage')->group(function () {
+        Route::post('/stocks/history/manual', [StockController::class, 'storeManualMovement'])->name('stocks.history.manual');
         Route::resource('stock-opnames', StockOpnameController::class);
     });
 
@@ -99,6 +105,14 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:purchases.manage')->group(function () {
         Route::resource('purchases', PurchaseController::class);
         Route::resource('suppliers', SupplierController::class);
+    });
+
+    // Pengambilan Barang Gudang dari Owner (Masuk Stok)
+    Route::prefix('purchase-receipts')->name('purchase-receipts.')->middleware('permission:purchases.receive,purchases.manage,stocks.manage')->group(function () {
+        Route::get('/', [PurchaseReceiptController::class, 'index'])->name('index');
+        Route::get('/purchase/{purchase}/create', [PurchaseReceiptController::class, 'create'])->name('create');
+        Route::post('/purchase/{purchase}', [PurchaseReceiptController::class, 'store'])->name('store');
+        Route::get('/{purchaseReceipt}', [PurchaseReceiptController::class, 'show'])->name('show');
     });
 
     // Hutang Supplier (Accounts Payable)
@@ -138,34 +152,45 @@ Route::middleware('auth')->group(function () {
         Route::middleware('permission:reports.sales')->group(function () {
             Route::get('/sales', [ReportController::class, 'sales'])->name('sales');
             Route::get('/sales/pdf', [ReportController::class, 'exportSalesPdf'])->name('sales.pdf');
+            Route::get('/sales/excel', [ReportController::class, 'exportSalesExcel'])->name('sales.excel');
             Route::get('/sales-by-product', [ReportController::class, 'salesByProduct'])->name('sales-by-product');
             Route::get('/sales-by-product/pdf', [ReportController::class, 'exportSalesByProductPdf'])->name('sales-by-product.pdf');
+            Route::get('/sales-by-product/excel', [ReportController::class, 'exportSalesByProductExcel'])->name('sales-by-product.excel');
             Route::get('/sales-by-turnover', [ReportController::class, 'salesByTurnover'])->name('sales-by-turnover');
             Route::get('/sales-by-turnover/pdf', [ReportController::class, 'exportSalesByTurnoverPdf'])->name('sales-by-turnover.pdf');
+            Route::get('/sales-by-turnover/excel', [ReportController::class, 'exportSalesByTurnoverExcel'])->name('sales-by-turnover.excel');
             Route::get('/sales-by-customer', [ReportController::class, 'salesByCustomer'])->name('sales-by-customer');
             Route::get('/sales-by-customer/pdf', [ReportController::class, 'exportSalesByCustomerPdf'])->name('sales-by-customer.pdf');
+            Route::get('/sales-by-customer/excel', [ReportController::class, 'exportSalesByCustomerExcel'])->name('sales-by-customer.excel');
             Route::get('/sales-by-cashier', [ReportController::class, 'salesByCashier'])->name('sales-by-cashier');
             Route::get('/sales-by-cashier/pdf', [ReportController::class, 'exportSalesByCashierPdf'])->name('sales-by-cashier.pdf');
+            Route::get('/sales-by-cashier/excel', [ReportController::class, 'exportSalesByCashierExcel'])->name('sales-by-cashier.excel');
         });
 
         // Laporan Stok & Pembelian (reports.inventory)
         Route::middleware('permission:reports.inventory')->group(function () {
             Route::get('/purchases', [ReportController::class, 'purchases'])->name('purchases');
             Route::get('/purchases/pdf', [ReportController::class, 'exportPurchasesPdf'])->name('purchases.pdf');
+            Route::get('/purchases/excel', [ReportController::class, 'exportPurchasesExcel'])->name('purchases.excel');
             Route::get('/stock', [ReportController::class, 'stock'])->name('stock');
             Route::get('/stock/pdf', [ReportController::class, 'exportStockPdf'])->name('stock.pdf');
+            Route::get('/stock/excel', [ReportController::class, 'exportStockExcel'])->name('stock.excel');
             Route::get('/stock-shrinkage', [ReportController::class, 'stockShrinkage'])->name('stock-shrinkage');
             Route::get('/stock-shrinkage/pdf', [ReportController::class, 'exportStockShrinkagePdf'])->name('stock-shrinkage.pdf');
+            Route::get('/stock-shrinkage/excel', [ReportController::class, 'exportStockShrinkageExcel'])->name('stock-shrinkage.excel');
         });
 
         // Laporan Keuangan & Laba Rugi (reports.finance)
         Route::middleware('permission:reports.finance')->group(function () {
             Route::get('/profit-loss', [ReportController::class, 'profitLoss'])->name('profit-loss');
             Route::get('/profit-loss/pdf', [ReportController::class, 'exportProfitLossPdf'])->name('profit-loss.pdf');
+            Route::get('/profit-loss/excel', [ReportController::class, 'exportProfitLossExcel'])->name('profit-loss.excel');
             Route::get('/finance-cash-bank', [ReportController::class, 'financeCashBank'])->name('finance-cash-bank');
             Route::get('/finance-cash-bank/pdf', [ReportController::class, 'exportFinanceCashBankPdf'])->name('finance-cash-bank.pdf');
+            Route::get('/finance-cash-bank/excel', [ReportController::class, 'exportFinanceCashBankExcel'])->name('finance-cash-bank.excel');
             Route::get('/income', [ReportController::class, 'income'])->name('income');
             Route::get('/income/pdf', [ReportController::class, 'exportIncomePdf'])->name('income.pdf');
+            Route::get('/income/excel', [ReportController::class, 'exportIncomeExcel'])->name('income.excel');
             Route::get('/profit-allocation', [ReportController::class, 'profitAllocation'])->name('profit-allocation');
             Route::post('/profit-allocation/credits', [ReportController::class, 'saveProfitAllocationCredits'])->name('profit-allocation.save-credits');
             Route::get('/profit-allocation/pdf', [ReportController::class, 'exportProfitAllocationPdf'])->name('profit-allocation.pdf');

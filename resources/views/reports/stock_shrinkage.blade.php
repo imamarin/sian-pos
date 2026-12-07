@@ -12,6 +12,9 @@
             <p class="text-muted small mb-0">Audit kehilangan, kerusakan, barang kadaluarsa, dan selisih kurang hasil opname fisik</p>
         </div>
         <div class="d-flex gap-2">
+            <a href="{{ route('reports.stock-shrinkage.excel', request()->all()) }}" class="btn btn-outline-success btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-file-earmark-excel"></i> Export Excel
+            </a>
             <a href="{{ route('reports.stock-shrinkage.pdf', request()->all()) }}" class="btn btn-outline-danger btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
                 <i class="bi bi-file-earmark-pdf"></i> Ekspor PDF
             </a>

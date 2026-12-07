@@ -8,6 +8,8 @@ use App\Models\PayablePaymentAllocation;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\PurchaseDetail;
+use App\Models\PurchaseReceipt;
+use App\Models\PurchaseReceiptDetail;
 use App\Models\Setting;
 use Carbon\Carbon;
 use Exception;
@@ -38,8 +40,27 @@ class PurchaseService
         return $number;
     }
 
+    public function generateReceiptNumber(): string
+    {
+        $date = Carbon::now()->format('Ymd');
+        $count = PurchaseReceipt::whereDate('created_at', Carbon::today())->count() + 1;
+        $formattedCount = str_pad((string) $count, 4, '0', STR_PAD_LEFT);
+
+        $number = "AMB-{$date}-{$formattedCount}";
+
+        while (PurchaseReceipt::where('receipt_number', $number)->exists()) {
+            $count++;
+            $formattedCount = str_pad((string) $count, 4, '0', STR_PAD_LEFT);
+            $number = "AMB-{$date}-{$formattedCount}";
+        }
+
+        return $number;
+    }
+
     /**
      * Create purchase transaction atomically.
+     * Barang hasil pembelian disimpan di Owner terlebih dahulu (receive_status = pending),
+     * stok toko/POS baru bertambah saat Tim Gudang melakukan pengambilan melalui receivePurchaseItems().
      *
      * @throws Exception
      */
@@ -109,6 +130,7 @@ class PurchaseService
                 'payment_method' => $paymentMethod,
                 'dp_payment_method' => $dpPaymentMethod,
                 'payment_status' => $paymentStatus,
+                'receive_status' => 'pending',
                 'due_date' => !empty($data['due_date']) ? Carbon::parse($data['due_date']) : null,
                 'notes' => $data['notes'] ?? null,
             ]);
@@ -119,25 +141,10 @@ class PurchaseService
                     'product_id' => $pItem['product']->id,
                     'cost_price' => $pItem['cost_price'],
                     'qty' => $pItem['qty'],
+                    'received_qty' => 0,
                     'discount_amount' => $pItem['discount_amount'],
                     'subtotal' => $pItem['subtotal'],
                 ]);
-
-                // Update product cost price (HPP) with newest purchase price
-                $pItem['product']->cost_price = $pItem['cost_price'];
-                $pItem['product']->save();
-
-                // Add to stock
-                $this->stockService->recordMovement(
-                    product: $pItem['product'],
-                    type: 'purchase',
-                    qtyIn: $pItem['qty'],
-                    qtyOut: 0,
-                    userId: $userId,
-                    refType: Purchase::class,
-                    refId: $purchase->id,
-                    notes: "Pembelian Barang Masuk #{$purchaseNumber}"
-                );
             }
 
             // If cash was paid and there is an active shift or user cashflow
@@ -197,6 +204,121 @@ class PurchaseService
             }
 
             return $purchase->load(['details.product', 'supplier', 'user']);
+        });
+    }
+
+    /**
+     * Proses pengambilan barang oleh Tim Gudang dari Owner (mendukung bertahap / parsial).
+     * Menambahkan stok ke produk toko/POS, memperbarui HPP produk, dan mencatat histori pengambilan.
+     *
+     * @throws Exception
+     */
+    public function receivePurchaseItems(Purchase $purchase, array $data, int $userId): PurchaseReceipt
+    {
+        return DB::transaction(function () use ($purchase, $data, $userId) {
+            $lockedPurchase = Purchase::with('details.product')->where('id', $purchase->id)->lockForUpdate()->firstOrFail();
+
+            $itemsInput = $data['items'] ?? [];
+            $validItems = [];
+
+            foreach ($itemsInput as $item) {
+                $qtyReceived = (int) ($item['qty_received'] ?? 0);
+                if ($qtyReceived <= 0) {
+                    continue;
+                }
+
+                $detail = null;
+                if (!empty($item['purchase_detail_id'])) {
+                    $detail = $lockedPurchase->details->firstWhere('id', (int) $item['purchase_detail_id']);
+                } elseif (!empty($item['product_id'])) {
+                    $detail = $lockedPurchase->details->firstWhere('product_id', (int) $item['product_id']);
+                }
+
+                if (!$detail) {
+                    throw new Exception('Item produk tidak ditemukan pada dokumen PO ini.');
+                }
+
+                $remaining = max(0, (int) $detail->qty - (int) $detail->received_qty);
+                if ($qtyReceived > $remaining) {
+                    $prodName = $detail->product?->name ?? 'Produk';
+                    throw new Exception("Jumlah pengambilan untuk '{$prodName}' ({$qtyReceived}) melebihi sisa barang di Owner (maksimal: {$remaining}).");
+                }
+
+                $validItems[] = [
+                    'detail' => $detail,
+                    'qty_received' => $qtyReceived,
+                    'notes' => $item['notes'] ?? null,
+                ];
+            }
+
+            if (empty($validItems)) {
+                throw new Exception('Masukkan jumlah pengambilan minimal 1 barang (lebih besar dari 0).');
+            }
+
+            $receiptNumber = $this->generateReceiptNumber();
+            $receiptDate = !empty($data['receipt_date']) ? Carbon::parse($data['receipt_date']) : Carbon::now();
+
+            $receipt = PurchaseReceipt::create([
+                'receipt_number' => $receiptNumber,
+                'purchase_id' => $lockedPurchase->id,
+                'user_id' => $userId,
+                'receipt_date' => $receiptDate,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            foreach ($validItems as $vItem) {
+                /** @var PurchaseDetail $detail */
+                $detail = $vItem['detail'];
+                $qtyReceived = $vItem['qty_received'];
+
+                PurchaseReceiptDetail::create([
+                    'purchase_receipt_id' => $receipt->id,
+                    'purchase_detail_id' => $detail->id,
+                    'product_id' => $detail->product_id,
+                    'qty_received' => $qtyReceived,
+                    'cost_price' => $detail->cost_price,
+                    'notes' => $vItem['notes'],
+                ]);
+
+                // Update received_qty pada purchase_details
+                $detail->received_qty = (int) $detail->received_qty + $qtyReceived;
+                $detail->save();
+
+                // Update HPP produk sesuai harga beli pada PO
+                $product = Product::where('id', $detail->product_id)->lockForUpdate()->firstOrFail();
+                if ((float) $detail->cost_price > 0) {
+                    $product->cost_price = $detail->cost_price;
+                    $product->save();
+                }
+
+                // Tambahkan stok masuk ke inventori utama toko/POS
+                $this->stockService->recordMovement(
+                    product: $product,
+                    type: 'purchase',
+                    qtyIn: $qtyReceived,
+                    qtyOut: 0,
+                    userId: $userId,
+                    refType: PurchaseReceipt::class,
+                    refId: $receipt->id,
+                    notes: "Pengambilan Gudang #{$receiptNumber} (PO #{$lockedPurchase->purchase_number})"
+                );
+            }
+
+            // Perbarui status pengambilan pada header PO
+            $lockedPurchase->load('details');
+            $totalOrdered = (int) $lockedPurchase->details->sum('qty');
+            $totalReceived = (int) $lockedPurchase->details->sum('received_qty');
+
+            if ($totalReceived >= $totalOrdered && $totalOrdered > 0) {
+                $lockedPurchase->receive_status = 'received';
+            } elseif ($totalReceived > 0) {
+                $lockedPurchase->receive_status = 'partial';
+            } else {
+                $lockedPurchase->receive_status = 'pending';
+            }
+            $lockedPurchase->save();
+
+            return $receipt->load(['details.product.unit', 'purchase.supplier', 'user']);
         });
     }
 }

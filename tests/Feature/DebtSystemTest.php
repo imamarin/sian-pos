@@ -1324,7 +1324,243 @@ class DebtSystemTest extends TestCase
         $this->assertEquals('GRS-001', $agen1->fresh()->code);
         $this->assertEquals('GRS-002', $reseller2->fresh()->code);
     }
+
+    public function test_owner_purchase_and_partial_warehouse_pickup_workflow(): void
+    {
+        $admin = User::where('username', 'admin')->first();
+        $gudang = User::where('username', 'gudang')->first();
+        $supplier = Supplier::first();
+        $products = Product::take(2)->get();
+
+        $prodA = $products[0];
+        $prodB = $products[1];
+        $prodA->update(['stock' => 10, 'cost_price' => 5000]);
+        $prodB->update(['stock' => 20, 'cost_price' => 8000]);
+
+        // 1. Owner creates PO: 100 units prodA (@6000) & 50 units prodB (@9000)
+        $this->actingAs($admin)->post(route('purchases.store'), [
+            'supplier_id' => $supplier->id,
+            'purchase_date' => now()->toDateString(),
+            'payment_method' => 'transfer',
+            'paid_amount' => 1050000,
+            'items' => [
+                ['product_id' => $prodA->id, 'qty' => 100, 'cost_price' => 6000, 'discount' => 0],
+                ['product_id' => $prodB->id, 'qty' => 50, 'cost_price' => 9000, 'discount' => 0],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $po = Purchase::with('details')->latest('id')->firstOrFail();
+        $this->assertEquals('pending', $po->receive_status);
+
+        // Store stock MUST NOT change yet before warehouse pickup
+        $this->assertEquals(10, $prodA->fresh()->stock);
+        $this->assertEquals(20, $prodB->fresh()->stock);
+        $this->assertEquals(5000.0, (float) $prodA->fresh()->cost_price);
+
+        $detA = $po->details->firstWhere('product_id', $prodA->id);
+        $detB = $po->details->firstWhere('product_id', $prodB->id);
+
+        // Warehouse views queue & owner_stock tabs
+        $this->actingAs($gudang)->get(route('purchase-receipts.index', ['tab' => 'queue']))
+            ->assertStatus(200)
+            ->assertSee($po->purchase_number);
+        $this->actingAs($gudang)->get(route('purchase-receipts.index', ['tab' => 'owner_stock']))
+            ->assertStatus(200)
+            ->assertSee($prodA->name);
+
+        // 2. Tim Gudang picks up partial qty: 30 units prodA, 0 units prodB
+        $this->actingAs($gudang)->post(route('purchase-receipts.store', $po->id), [
+            'receipt_date' => now()->format('Y-m-d\TH:i'),
+            'notes' => 'Pengambilan tahap 1 untuk etalase',
+            'items' => [
+                ['purchase_detail_id' => $detA->id, 'qty_received' => 30, 'notes' => 'Ambil 30 dulu'],
+                ['purchase_detail_id' => $detB->id, 'qty_received' => 0],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $po->refresh();
+        $detA->refresh();
+        $detB->refresh();
+
+        $this->assertEquals('partial', $po->receive_status);
+        $this->assertEquals(30, $detA->received_qty);
+        $this->assertEquals(70, $detA->remaining_qty);
+        $this->assertEquals(0, $detB->received_qty);
+        $this->assertEquals(40, $prodA->fresh()->stock); // 10 + 30
+        $this->assertEquals(20, $prodB->fresh()->stock); // unchanged
+        $this->assertEquals(6000.0, (float) $prodA->fresh()->cost_price);
+
+        $receipt1 = \App\Models\PurchaseReceipt::latest('id')->firstOrFail();
+        $this->actingAs($gudang)->get(route('purchase-receipts.show', $receipt1->id))
+            ->assertStatus(200)
+            ->assertSee($receipt1->receipt_number);
+
+        // 3. Reject over-pickup (trying to take 75 prodA when only 70 remain at Owner)
+        $this->actingAs($gudang)->post(route('purchase-receipts.store', $po->id), [
+            'receipt_date' => now()->format('Y-m-d\TH:i'),
+            'items' => [
+                ['purchase_detail_id' => $detA->id, 'qty_received' => 75],
+            ],
+        ])->assertSessionHas('error');
+        $this->assertEquals(40, $prodA->fresh()->stock);
+
+        // 4. Tim Gudang picks up all remaining items: 70 prodA + 50 prodB
+        $this->actingAs($gudang)->post(route('purchase-receipts.store', $po->id), [
+            'receipt_date' => now()->format('Y-m-d\TH:i'),
+            'notes' => 'Pengambilan sisa tahap 2',
+            'items' => [
+                ['purchase_detail_id' => $detA->id, 'qty_received' => 70],
+                ['purchase_detail_id' => $detB->id, 'qty_received' => 50],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $po->refresh();
+        $this->assertEquals('received', $po->receive_status);
+        $this->assertEquals(0, $po->total_remaining_qty);
+        $this->assertEquals(110, $prodA->fresh()->stock); // 10 + 100
+        $this->assertEquals(70, $prodB->fresh()->stock);  // 20 + 50
+        $this->assertEquals(9000.0, (float) $prodB->fresh()->cost_price);
+        $this->assertEquals(2, $po->receipts()->count());
+    }
+
+    public function test_stock_in_out_history_manual_movements_filters_and_pdf_export(): void
+    {
+        $gudang = User::where('username', 'gudang')->first();
+        $product = Product::first();
+        $product->update(['stock' => 25, 'cost_price' => 10000]);
+
+        // 1. Record manual stock IN (+10)
+        $this->actingAs($gudang)->post(route('stocks.history.manual'), [
+            'product_id' => $product->id,
+            'direction' => 'in',
+            'qty' => 10,
+            'reason_category' => 'Bonus dari Supplier',
+            'notes' => 'Bonus promo bulan ini',
+        ])->assertRedirect(route('stocks.history'));
+
+        $this->assertEquals(35, $product->fresh()->stock);
+
+        // 2. Record manual stock OUT (-4)
+        $this->actingAs($gudang)->post(route('stocks.history.manual'), [
+            'product_id' => $product->id,
+            'direction' => 'out',
+            'qty' => 4,
+            'reason_category' => 'Barang Rusak / Pecah',
+            'notes' => 'Jatuh saat penataan rak',
+        ])->assertRedirect(route('stocks.history'));
+
+        $this->assertEquals(31, $product->fresh()->stock);
+
+        // 3. Reject manual stock OUT exceeding current stock (31)
+        $this->actingAs($gudang)->post(route('stocks.history.manual'), [
+            'product_id' => $product->id,
+            'direction' => 'out',
+            'qty' => 999,
+            'reason_category' => 'Hilang / Selisih Gudang',
+            'notes' => 'Test melebihi stok',
+        ])->assertSessionHas('error');
+
+        $this->assertEquals(31, $product->fresh()->stock);
+
+        // 4. Verify history page & filters render properly
+        $this->actingAs($gudang)->get(route('stocks.history', [
+            'period' => 'today',
+            'direction' => 'out',
+            'search' => 'penataan rak',
+        ]))
+            ->assertStatus(200)
+            ->assertSee('Histori Keluar Masuk Barang')
+            ->assertSee('Jatuh saat penataan rak');
+
+        // 5. Verify PDF export returns 200 OK
+        $this->actingAs($gudang)->get(route('stocks.history.pdf', [
+            'period' => 'today',
+            'stream' => 1,
+        ]))->assertStatus(200);
+    }
+
+    public function test_all_report_excel_xlsx_exports_generate_valid_open_xml_workbooks(): void
+    {
+        $admin = User::where('username', 'admin')->first();
+        $product = Product::first();
+        $product->update(['stock' => 50, 'cost_price' => 10000, 'selling_price' => 15000]);
+
+        // Create sample sale so reports contain data
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'payment_method' => 'cash',
+            'paid_amount' => 30000,
+            'items' => [
+                ['product_id' => $product->id, 'qty' => 2],
+            ],
+        ])->assertStatus(200);
+
+        $reportRoutes = [
+            'reports.sales.excel' => 1,
+            'reports.sales-by-product.excel' => 1,
+            'reports.sales-by-turnover.excel' => 1,
+            'reports.sales-by-customer.excel' => 1,
+            'reports.sales-by-cashier.excel' => 1,
+            'reports.income.excel' => 1,
+            'reports.finance-cash-bank.excel' => 2,
+            'reports.profit-loss.excel' => 2,
+            'reports.stock.excel' => 1,
+            'reports.stock-shrinkage.excel' => 1,
+            'reports.purchases.excel' => 1,
+        ];
+
+        foreach ($reportRoutes as $routeName => $expectedSheets) {
+            $response = $this->actingAs($admin)->get(route($routeName, ['period' => 'this_month']));
+            $response->assertStatus(200);
+            $this->assertStringContainsString(
+                'spreadsheetml.sheet',
+                (string) $response->headers->get('Content-Type'),
+                "Route {$routeName} should return .xlsx MIME type"
+            );
+
+            $file = $response->getFile();
+            $this->assertNotNull($file, "Route {$routeName} should return a BinaryFileResponse");
+
+            $zip = new \ZipArchive();
+            $opened = $zip->open($file->getPathname());
+            $this->assertTrue($opened === true, "Route {$routeName} produced invalid zip/xlsx");
+            $this->assertNotFalse($zip->locateName('[Content_Types].xml'));
+            $this->assertNotFalse($zip->locateName('xl/workbook.xml'));
+            $this->assertNotFalse($zip->locateName('xl/styles.xml'));
+            for ($s = 1; $s <= $expectedSheets; $s++) {
+                $this->assertNotFalse($zip->locateName("xl/worksheets/sheet{$s}.xml"), "Missing sheet{$s}.xml on {$routeName}");
+            }
+            $zip->close();
+        }
+    }
+
+    public function test_clickable_relation_links_filter_products_by_category_and_unit(): void
+    {
+        $admin = User::where('username', 'admin')->first();
+        $product = Product::with(['category', 'unit'])->firstOrFail();
+
+        // 1. Categories & Units pages contain clickable links to filtered products.index
+        $this->actingAs($admin)->get(route('categories.index'))
+            ->assertStatus(200)
+            ->assertSee(route('products.index', ['category_id' => $product->category_id]), false);
+
+        $this->actingAs($admin)->get(route('units.index'))
+            ->assertStatus(200)
+            ->assertSee(route('products.index', ['unit_id' => $product->unit_id]), false);
+
+        // 2. Filtering products by category_id and unit_id returns matching products
+        $this->actingAs($admin)->get(route('products.index', ['category_id' => $product->category_id]))
+            ->assertStatus(200)
+            ->assertSee($product->name);
+
+        $this->actingAs($admin)->get(route('products.index', ['unit_id' => $product->unit_id]))
+            ->assertStatus(200)
+            ->assertSee($product->name);
+    }
 }
+
+
+
+
 
 
 

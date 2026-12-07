@@ -12,6 +12,9 @@
             <p class="text-muted small mb-0">Rincian performa penjualan, volume transaksi, modal pokok, dan margin keuntungan per produk</p>
         </div>
         <div class="d-flex gap-2">
+            <a href="{{ route('reports.sales-by-product.excel', request()->all()) }}" class="btn btn-outline-success btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-file-earmark-excel"></i> Export Excel
+            </a>
             <a href="{{ route('reports.sales-by-product.pdf', request()->all()) }}" class="btn btn-outline-danger btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
                 <i class="bi bi-file-earmark-pdf"></i> Ekspor PDF
             </a>

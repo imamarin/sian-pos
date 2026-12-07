@@ -60,9 +60,11 @@
                                 @endif
                             </td>
                             <td class="text-center">
-                                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
-                                    {{ $lvl->customers_count }} Pelanggan
-                                </span>
+                                <a href="{{ route('customers.index', ['member_level' => $lvl->slug]) }}"
+                                   class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 text-decoration-none d-inline-flex align-items-center gap-1"
+                                   title="Klik untuk melihat daftar pelanggan dengan level {{ $lvl->name }}">
+                                    {{ $lvl->customers_count }} Pelanggan <i class="bi bi-arrow-right-short"></i>
+                                </a>
                             </td>
                             <td class="small text-muted">{{ $lvl->description ?: '-' }}</td>
                             <td class="text-center">

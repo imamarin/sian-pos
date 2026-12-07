@@ -36,9 +36,11 @@
                             <td><code>{{ $cat->slug }}</code></td>
                             <td class="text-muted small">{{ $cat->description ?? '-' }}</td>
                             <td class="text-center">
-                                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
-                                    {{ $cat->products_count }} Produk
-                                </span>
+                                <a href="{{ route('products.index', ['category_id' => $cat->id]) }}"
+                                   class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 text-decoration-none d-inline-flex align-items-center gap-1"
+                                   title="Klik untuk melihat daftar produk pada kategori {{ $cat->name }}">
+                                    {{ $cat->products_count }} Produk <i class="bi bi-arrow-right-short"></i>
+                                </a>
                             </td>
                             <td class="text-center">
                                 @if($cat->status)

@@ -105,9 +105,11 @@
                                 </span>
                             </td>
                             <td class="text-center">
-                                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
-                                    {{ $cust->sales_count }} Transaksi
-                                </span>
+                                <a href="{{ route('sales.index', ['search' => $cust->name]) }}"
+                                   class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 text-decoration-none d-inline-flex align-items-center gap-1"
+                                   title="Klik untuk melihat riwayat transaksi {{ $cust->name }}">
+                                    {{ $cust->sales_count }} Transaksi <i class="bi bi-arrow-right-short"></i>
+                                </a>
                             </td>
                             <td class="text-center">
                                 <div class="btn-group btn-group-sm">

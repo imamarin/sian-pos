@@ -21,6 +21,7 @@ class Purchase extends Model
         'payment_method',
         'dp_payment_method',
         'payment_status',
+        'receive_status',
         'due_date',
         'notes',
     ];
@@ -62,8 +63,37 @@ class Purchase extends Model
         return $this->hasMany(PayablePaymentAllocation::class);
     }
 
+    public function receipts()
+    {
+        return $this->hasMany(PurchaseReceipt::class)->latest('receipt_date');
+    }
+
     public function getRemainingDebtAttribute(): float
     {
         return max(0, (float) $this->grand_total - (float) $this->paid_amount);
+    }
+
+    public function getTotalOrderedQtyAttribute(): int
+    {
+        return (int) $this->details->sum('qty');
+    }
+
+    public function getTotalReceivedQtyAttribute(): int
+    {
+        return (int) $this->details->sum('received_qty');
+    }
+
+    public function getTotalRemainingQtyAttribute(): int
+    {
+        return max(0, $this->total_ordered_qty - $this->total_received_qty);
+    }
+
+    public function getReceiveStatusLabelAttribute(): string
+    {
+        return match ($this->receive_status) {
+            'received' => 'Sudah Diambil Semua',
+            'partial' => 'Diambil Sebagian',
+            default => 'Belum Diambil (Di Owner)',
+        };
     }
 }

@@ -9,7 +9,10 @@
             <h4 class="fw-bold mb-1">Manajemen Stok & Persediaan</h4>
             <p class="text-muted small mb-0">Pantau pergerakan fisik barang, kartu mutasi stok, dan peringatan batas minimum</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('stocks.history') }}" class="btn btn-outline-secondary btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-clock-history"></i> Histori Keluar Masuk
+            </a>
             <a href="{{ route('stock-opnames.index') }}" class="btn btn-outline-primary btn-sm rounded-pill px-3 shadow-sm">
                 <i class="bi bi-clipboard-check me-1"></i> Riwayat Stok Opname
             </a>

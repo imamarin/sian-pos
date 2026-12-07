@@ -14,6 +14,7 @@ class PurchaseDetail extends Model
         'product_id',
         'cost_price',
         'qty',
+        'received_qty',
         'discount_amount',
         'subtotal',
     ];
@@ -23,6 +24,7 @@ class PurchaseDetail extends Model
         return [
             'cost_price' => 'decimal:2',
             'qty' => 'integer',
+            'received_qty' => 'integer',
             'discount_amount' => 'decimal:2',
             'subtotal' => 'decimal:2',
         ];
@@ -36,5 +38,15 @@ class PurchaseDetail extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function receiptDetails()
+    {
+        return $this->hasMany(PurchaseReceiptDetail::class);
+    }
+
+    public function getRemainingQtyAttribute(): int
+    {
+        return max(0, (int) $this->qty - (int) $this->received_qty);
     }
 }

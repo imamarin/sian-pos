@@ -61,9 +61,11 @@
                             </td>
                             <td class="small text-muted">{{ Str::limit($sup->address ?? '-', 40) }}</td>
                             <td class="text-center">
-                                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
-                                    {{ $sup->purchases_count }} Pembelian
-                                </span>
+                                <a href="{{ route('purchases.index', ['supplier_id' => $sup->id]) }}"
+                                   class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 text-decoration-none d-inline-flex align-items-center gap-1"
+                                   title="Klik untuk melihat riwayat pembelian (PO) dari {{ $sup->name }}">
+                                    {{ $sup->purchases_count }} Pembelian <i class="bi bi-arrow-right-short"></i>
+                                </a>
                             </td>
                             <td class="text-center">
                                 <div class="btn-group btn-group-sm">

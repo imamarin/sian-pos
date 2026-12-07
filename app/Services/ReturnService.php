@@ -394,9 +394,10 @@ class ReturnService
                     $q->where('purchase_id', $purchase->id);
                 })->where('product_id', $productId)->sum('qty');
 
-                $maxAllowed = $purchaseDetail->qty - $alreadyReturned;
+                $receivedQty = (int) $purchaseDetail->received_qty;
+                $maxAllowed = max(0, $receivedQty - $alreadyReturned);
                 if ($qty > $maxAllowed) {
-                    throw new Exception("Jumlah retur untuk produk ini melebihi batas pembelian (maksimal: {$maxAllowed}).");
+                    throw new Exception("Jumlah retur melebihi stok yang sudah diambil oleh gudang dari PO ini (maksimal: {$maxAllowed}).");
                 }
 
                 $costPrice = (float) $purchaseDetail->cost_price;

@@ -12,6 +12,9 @@
             <p class="text-muted small mb-0">Rekapitulasi penjualan, pembayaran real kios (Cash, TF, QRIS), piutang (Credit), modal (HPP), dan laba kotor harian</p>
         </div>
         <div class="d-flex gap-2">
+            <a href="{{ route('reports.income.excel', request()->all()) }}" class="btn btn-outline-success btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-file-earmark-excel"></i> Export Excel
+            </a>
             <a href="{{ route('reports.income.pdf', request()->all()) }}" class="btn btn-outline-danger btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
                 <i class="bi bi-file-earmark-pdf"></i> Ekspor PDF
             </a>

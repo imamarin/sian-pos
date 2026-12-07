@@ -163,9 +163,28 @@ class PosSystemTest extends TestCase
             ],
         ], $gudang->id);
 
+        // Saat PO dibuat oleh Owner, stok belum bertambah sampai diambil Tim Gudang
         $product->refresh();
+        $this->assertEquals($initialStock, $product->stock);
+        $this->assertEquals('pending', $purchase->receive_status);
+
+        // Tim Gudang mengambil 10 unit dari Owner -> baru masuk stok & update HPP
+        $detail = $purchase->details->first();
+        $purchaseService->receivePurchaseItems($purchase, [
+            'receipt_date' => now()->toDateTimeString(),
+            'items' => [
+                [
+                    'purchase_detail_id' => $detail->id,
+                    'qty_received' => 10,
+                ],
+            ],
+        ], $gudang->id);
+
+        $product->refresh();
+        $purchase->refresh();
         $this->assertEquals($initialStock + 10, $product->stock);
         $this->assertEquals($newCostPrice, $product->cost_price);
+        $this->assertEquals('received', $purchase->receive_status);
     }
 
     public function test_customer_return_restores_stock(): void

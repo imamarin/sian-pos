@@ -38,6 +38,11 @@ class ProductController extends Controller
             $query->where('category_id', $categoryId);
         }
 
+        // Filter by unit
+        if ($unitId = $request->input('unit_id')) {
+            $query->where('unit_id', $unitId);
+        }
+
         // Filter by status
         if ($request->has('status') && $request->input('status') !== '') {
             $query->where('status', (bool) $request->input('status'));
@@ -52,8 +57,9 @@ class ProductController extends Controller
 
         $products = $query->paginate(15)->withQueryString();
         $categories = Category::where('status', true)->orderBy('name')->get();
+        $units = Unit::orderBy('name')->get();
 
-        return view('products.index', compact('products', 'categories'));
+        return view('products.index', compact('products', 'categories', 'units'));
     }
 
     public function create()

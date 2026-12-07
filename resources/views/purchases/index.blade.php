@@ -17,7 +17,7 @@
     <!-- Filter Card -->
     <div class="card card-custom p-3 mb-4">
         <form method="GET" action="{{ route('purchases.index') }}" class="row g-2 align-items-center">
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-3">
                 <div class="input-group">
                     <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
                     <input type="text" name="search" class="form-control border-start-0" placeholder="Cari no. PO, nama supplier..." value="{{ request('search') }}">
@@ -31,7 +31,7 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-2">
                 <select name="payment_status" class="form-select">
                     <option value="">Semua Status Bayar</option>
                     <option value="paid" {{ request('payment_status') === 'paid' ? 'selected' : '' }}>Lunas (Paid)</option>
@@ -39,9 +39,17 @@
                     <option value="unpaid" {{ request('payment_status') === 'unpaid' ? 'selected' : '' }}>Belum Lunas (Hutang)</option>
                 </select>
             </div>
-            <div class="col-12 col-md-2 d-flex gap-2">
+            <div class="col-6 col-md-2">
+                <select name="receive_status" class="form-select">
+                    <option value="">Semua Status Gudang</option>
+                    <option value="pending" {{ request('receive_status') === 'pending' ? 'selected' : '' }}>Belum Diambil</option>
+                    <option value="partial" {{ request('receive_status') === 'partial' ? 'selected' : '' }}>Diambil Sebagian</option>
+                    <option value="received" {{ request('receive_status') === 'received' ? 'selected' : '' }}>Sudah Diambil</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2 d-flex gap-2">
                 <button type="submit" class="btn btn-primary-custom w-100">Filter</button>
-                @if(request()->hasAny(['search', 'supplier_id', 'payment_status']))
+                @if(request()->hasAny(['search', 'supplier_id', 'payment_status', 'receive_status']))
                     <a href="{{ route('purchases.index') }}" class="btn btn-light border"><i class="bi bi-arrow-counterclockwise"></i></a>
                 @endif
             </div>
@@ -62,7 +70,8 @@
                         <th class="text-end">Total Pembelian</th>
                         <th class="text-end">Dibayarkan</th>
                         <th class="text-center">Status Bayar</th>
-                        <th class="text-center" style="width: 100px;">Aksi</th>
+                        <th class="text-center">Status Gudang</th>
+                        <th class="text-center" style="width: 130px;">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -98,14 +107,32 @@
                                 @endif
                             </td>
                             <td class="text-center">
-                                <a href="{{ route('purchases.show', $po->id) }}" class="btn btn-sm btn-light border" title="Lihat Rincian">
-                                    <i class="bi bi-eye text-primary"></i>
-                                </a>
+                                @if($po->receive_status === 'received')
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 rounded-pill">Sudah Diambil</span>
+                                @elseif($po->receive_status === 'partial')
+                                    <span class="badge bg-info-subtle text-info border border-info-subtle px-2 py-1 rounded-pill">
+                                        Sebagian ({{ $po->total_received_qty }}/{{ $po->total_ordered_qty }})
+                                    </span>
+                                @else
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 rounded-pill">Belum Diambil</span>
+                                @endif
+                            </td>
+                            <td class="text-center">
+                                <div class="d-inline-flex gap-1">
+                                    @if($po->receive_status !== 'received' && auth()->user()->hasPermission(['purchases.receive', 'purchases.manage', 'stocks.manage']))
+                                        <a href="{{ route('purchase-receipts.create', $po->id) }}" class="btn btn-sm btn-primary-custom" title="Ambil Barang ke Stok Gudang">
+                                            <i class="bi bi-box-arrow-in-down"></i>
+                                        </a>
+                                    @endif
+                                    <a href="{{ route('purchases.show', $po->id) }}" class="btn btn-sm btn-light border" title="Lihat Rincian">
+                                        <i class="bi bi-eye text-primary"></i>
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center py-5 text-muted">Belum ada transaksi pembelian barang.</td>
+                            <td colspan="10" class="text-center py-5 text-muted">Belum ada transaksi pembelian barang.</td>
                         </tr>
                     @endforelse
                 </tbody>

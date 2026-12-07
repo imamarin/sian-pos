@@ -18,7 +18,7 @@ class PurchaseController extends Controller
 
     public function index(Request $request)
     {
-        $query = Purchase::with(['supplier', 'user'])->latest('purchase_date');
+        $query = Purchase::with(['supplier', 'user', 'details'])->latest('purchase_date');
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -35,6 +35,10 @@ class PurchaseController extends Controller
 
         if ($status = $request->input('payment_status')) {
             $query->where('payment_status', $status);
+        }
+
+        if ($receiveStatus = $request->input('receive_status')) {
+            $query->where('receive_status', $receiveStatus);
         }
 
         $purchases = $query->paginate(15)->withQueryString();
@@ -95,7 +99,7 @@ class PurchaseController extends Controller
             $purchase = $this->purchaseService->createPurchase($validated, Auth::id());
 
             return redirect()->route('purchases.show', $purchase->id)
-                ->with('success', "Pembelian PO #{$purchase->purchase_number} berhasil disimpan dan stok barang telah bertambah!");
+                ->with('success', "Pembelian PO #{$purchase->purchase_number} berhasil disimpan! Barang tersimpan di daftar Owner dan menunggu pengambilan oleh Tim Gudang untuk masuk ke stok.");
         } catch (Exception $e) {
             return back()->withInput()->with('error', 'Gagal memproses pembelian: ' . $e->getMessage());
         }
@@ -103,7 +107,15 @@ class PurchaseController extends Controller
 
     public function show(Purchase $purchase)
     {
-        $purchase->load(['supplier', 'user', 'details.product.unit', 'returns.details.product', 'paymentAllocations.payablePayment.user']);
+        $purchase->load([
+            'supplier',
+            'user',
+            'details.product.unit',
+            'returns.details.product',
+            'paymentAllocations.payablePayment.user',
+            'receipts.user',
+            'receipts.details.product.unit',
+        ]);
         return view('purchases.show', compact('purchase'));
     }
 }

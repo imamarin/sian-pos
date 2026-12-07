@@ -34,24 +34,32 @@
                     <input type="text" name="search" class="form-control border-start-0" placeholder="Cari nama produk, SKU, barcode..." value="{{ request('search') }}">
                 </div>
             </div>
-            <div class="col-6 col-md-3">
-                <select name="category_id" class="form-select">
+            <div class="col-6 col-md-2">
+                <select name="category_id" class="form-select" onchange="this.form.submit()">
                     <option value="">Semua Kategori</option>
                     @foreach($categories as $cat)
                         <option value="{{ $cat->id }}" {{ request('category_id') == $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
                     @endforeach
                 </select>
             </div>
-            <div class="col-6 col-md-3">
-                <select name="stock_status" class="form-select">
+            <div class="col-6 col-md-2">
+                <select name="unit_id" class="form-select" onchange="this.form.submit()">
+                    <option value="">Semua Satuan</option>
+                    @foreach($units ?? [] as $u)
+                        <option value="{{ $u->id }}" {{ request('unit_id') == $u->id ? 'selected' : '' }}>{{ $u->name }} {{ $u->short_name ? '(' . $u->short_name . ')' : '' }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select name="stock_status" class="form-select" onchange="this.form.submit()">
                     <option value="">Semua Status Stok</option>
                     <option value="low" {{ request('stock_status') === 'low' ? 'selected' : '' }}>Stok Menipis (&le; Min)</option>
                     <option value="empty" {{ request('stock_status') === 'empty' ? 'selected' : '' }}>Stok Habis (0)</option>
                 </select>
             </div>
-            <div class="col-12 col-md-2 d-flex gap-2">
+            <div class="col-6 col-md-2 d-flex gap-2">
                 <button type="submit" class="btn btn-primary-custom w-100">Filter</button>
-                @if(request()->hasAny(['search', 'category_id', 'stock_status']))
+                @if(request()->hasAny(['search', 'category_id', 'unit_id', 'stock_status']))
                     <a href="{{ route('products.index') }}" class="btn btn-light border" title="Reset"><i class="bi bi-arrow-counterclockwise"></i></a>
                 @endif
             </div>

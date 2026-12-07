@@ -53,6 +53,7 @@ class Permission extends Model
 
             // 3. Pembelian & Supplier (purchase)
             ['name' => 'Kelola Pembelian Supplier (PO) & Data Supplier', 'slug' => 'purchases.manage', 'group' => 'purchase'],
+            ['name' => 'Pengambilan Barang Gudang dari Owner (Masuk Stok)', 'slug' => 'purchases.receive', 'group' => 'purchase'],
             ['name' => 'Kelola & Bayar Hutang Supplier', 'slug' => 'payables.manage', 'group' => 'purchase'],
 
             // 4. Pelanggan, Piutang & Retur (customer)
@@ -81,7 +82,7 @@ class Permission extends Model
             'admin' => [
                 'pos.access', 'shifts.manage', 'sales.view',
                 'products.view', 'products.manage', 'stocks.manage',
-                'purchases.manage', 'payables.manage',
+                'purchases.manage', 'purchases.receive', 'payables.manage',
                 'customers.manage', 'receivables.manage', 'returns.sales', 'returns.purchases',
                 'reports.sales', 'reports.inventory', 'reports.finance',
                 'users.manage', 'settings.manage',
@@ -93,7 +94,7 @@ class Permission extends Model
             ],
             'gudang' => [
                 'products.view', 'products.manage', 'stocks.manage',
-                'purchases.manage', 'payables.manage',
+                'purchases.manage', 'purchases.receive', 'payables.manage',
                 'returns.purchases',
                 'reports.inventory',
             ],

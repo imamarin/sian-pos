@@ -7,7 +7,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h4 class="fw-bold mb-1">Tambah Pembelian Barang (PO) Baru</h4>
-            <p class="text-muted small mb-0">Catat faktur masuk dari supplier, pembaruan HPP produk, dan penambahan stok</p>
+            <p class="text-muted small mb-0">Catat faktur pembelian Owner dari supplier. Barang masuk ke daftar stok Owner dan baru menambah stok toko setelah diambil Tim Gudang.</p>
         </div>
         <a href="{{ route('purchases.index') }}" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
             <i class="bi bi-arrow-left me-1"></i> Kembali
@@ -155,10 +155,17 @@
                 </div>
             </div>
 
+            <div class="alert alert-info border-0 bg-info-subtle text-info-emphasis small mt-3 mb-0 d-flex align-items-center gap-2">
+                <i class="bi bi-info-circle-fill fs-5"></i>
+                <div>
+                    <strong>Catatan Alur Stok:</strong> Saat PO ini disimpan, barang tercatat sebagai <strong>Belum Diambil (Di Owner)</strong> dan <strong>belum menambah stok toko/POS</strong>. Tim Gudang dapat melakukan pengambilan bertahap melalui menu <strong>Pengambilan Gudang</strong>.
+                </div>
+            </div>
+
             <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
                 <a href="{{ route('purchases.index') }}" class="btn btn-light rounded-pill px-4">Batal</a>
                 <button type="submit" class="btn btn-primary-custom px-4 shadow-sm">
-                    <i class="bi bi-check2-circle me-1"></i> Simpan Pembelian & Tambah Stok
+                    <i class="bi bi-check2-circle me-1"></i> Simpan Pembelian (PO)
                 </button>
             </div>
         </div>

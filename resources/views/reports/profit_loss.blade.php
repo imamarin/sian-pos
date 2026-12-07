@@ -116,6 +116,9 @@
             <a href="{{ route('settings.index') }}#profit-allocation-settings" class="btn btn-outline-primary btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
                 <i class="bi bi-sliders"></i> Atur % Alokasi
             </a>
+            <a href="{{ route('reports.profit-loss.excel', request()->all()) }}" class="btn btn-outline-success btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-file-earmark-excel"></i> Export Excel
+            </a>
             <a href="{{ route('reports.profit-loss.pdf', request()->all()) }}" class="btn btn-outline-danger btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
                 <i class="bi bi-file-earmark-pdf"></i> Ekspor PDF
             </a>
