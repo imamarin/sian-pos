@@ -51,14 +51,25 @@
     </div>
 
     <!-- Active Filter Info Banner -->
-    <div class="alert alert-light border border-secondary-subtle py-2 px-3 rounded-3 mb-4 d-flex align-items-center justify-content-between small">
+    <div class="alert alert-light border border-secondary-subtle py-2 px-3 rounded-3 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
         <span class="text-secondary">
             <i class="bi bi-clock-history me-1 text-primary"></i> Rentang Periode Aktif: 
             <strong>{{ $startDate->translatedFormat('d F Y') }}</strong> s/d <strong>{{ $endDate->translatedFormat('d F Y') }}</strong>
         </span>
-        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
-            Mode: {{ ucfirst(str_replace('_', ' ', $period)) }}
-        </span>
+        <div class="d-flex align-items-center gap-2">
+            @if(!empty($isAllBranchesMode))
+                <span class="badge bg-indigo text-white px-2 py-1" style="background-color: #4f46e5;">
+                    <i class="bi bi-diagram-3-fill me-1"></i> Konsolidasi: Semua Cabang
+                </span>
+            @elseif(!empty($activeBranch))
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
+                    <i class="bi bi-shop-window me-1"></i> Cabang: {{ $activeBranch->name }} ({{ $activeBranch->code }})
+                </span>
+            @endif
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
+                Mode: {{ ucfirst(str_replace('_', ' ', $period)) }}
+            </span>
+        </div>
     </div>
 
     <!-- KPI Metric Cards Grid -->
@@ -183,6 +194,105 @@
         </div>
     </div>
 
+    @if(!empty($branchComparison) && $branchComparison['branches']->count() > 1)
+    <!-- Ringkasan Performa Antar Cabang (Konsolidasi) -->
+    <div class="card card-custom p-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-1">
+                    <i class="bi bi-diagram-3-fill text-primary me-1"></i> Ringkasan Performa Antar Cabang
+                </h6>
+                <small class="text-muted">Perbandingan omset, laba kotor, dan aset stok seluruh cabang aktif pada periode terpilih</small>
+            </div>
+            @if(!empty($canSwitchBranch))
+                <div class="d-flex gap-2">
+                    @if(!$isAllBranchesMode)
+                        <form action="{{ route('branches.switch') }}" method="POST" class="d-inline">
+                            @csrf
+                            <input type="hidden" name="branch_id" value="all">
+                            <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill">
+                                <i class="bi bi-layers me-1"></i> Lihat Mode Konsolidasi
+                            </button>
+                        </form>
+                    @endif
+                    <a href="{{ route('branches.index') }}" class="btn btn-sm btn-light border rounded-pill">
+                        <i class="bi bi-sliders me-1"></i> Kelola Cabang
+                    </a>
+                </div>
+            @endif
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Cabang</th>
+                        <th class="text-center">Transaksi</th>
+                        <th class="text-end">Omset Bersih</th>
+                        <th class="text-end">HPP (Modal)</th>
+                        <th class="text-end">Laba Kotor</th>
+                        <th class="text-center">Produk (SKU)</th>
+                        <th class="text-end">Nilai Aset Stok</th>
+                        <th class="text-center">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($branchComparison['branches'] as $row)
+                        @php $isSelected = !empty($activeBranch) && $activeBranch->id === $row->branch->id; @endphp
+                        <tr class="{{ $isSelected ? 'table-primary bg-opacity-10' : '' }}">
+                            <td>
+                                <div class="fw-bold text-dark">
+                                    {{ $row->branch->name }}
+                                    @if($row->branch->is_headquarters)
+                                        <span class="badge bg-primary-subtle text-primary ms-1">Pusat</span>
+                                    @endif
+                                    @if($isSelected)
+                                        <span class="badge bg-success ms-1">Aktif</span>
+                                    @endif
+                                </div>
+                                <small class="text-muted">{{ $row->branch->code }}</small>
+                            </td>
+                            <td class="text-center fw-semibold">{{ number_format($row->transactions, 0, ',', '.') }}</td>
+                            <td class="text-end fw-bold text-dark">Rp {{ number_format($row->net_sales, 0, ',', '.') }}</td>
+                            <td class="text-end text-muted">Rp {{ number_format($row->cogs, 0, ',', '.') }}</td>
+                            <td class="text-end fw-bold {{ $row->gross_profit >= 0 ? 'text-success' : 'text-danger' }}">
+                                Rp {{ number_format($row->gross_profit, 0, ',', '.') }}
+                            </td>
+                            <td class="text-center">
+                                <span class="fw-semibold">{{ number_format($row->products_count, 0, ',', '.') }}</span>
+                                @if($row->low_stock_count > 0)
+                                    <span class="badge bg-danger-subtle text-danger ms-1">{{ $row->low_stock_count }} tipis</span>
+                                @endif
+                            </td>
+                            <td class="text-end">Rp {{ number_format($row->inventory_value, 0, ',', '.') }}</td>
+                            <td class="text-center">
+                                <form action="{{ route('branches.switch') }}" method="POST" class="d-inline">
+                                    @csrf
+                                    <input type="hidden" name="branch_id" value="{{ $row->branch->id }}">
+                                    <button type="submit" class="btn btn-sm {{ $isSelected ? 'btn-primary' : 'btn-outline-secondary' }} py-0 px-2" {{ $isSelected ? 'disabled' : '' }}>
+                                        {{ $isSelected ? 'Dipilih' : 'Buka' }}
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot class="table-light fw-bold">
+                    <tr>
+                        <td>TOTAL KONSOLIDASI ({{ $branchComparison['branches']->count() }} Cabang)</td>
+                        <td class="text-center">{{ number_format($branchComparison['totals']['transactions'], 0, ',', '.') }}</td>
+                        <td class="text-end text-primary">Rp {{ number_format($branchComparison['totals']['net_sales'], 0, ',', '.') }}</td>
+                        <td class="text-end">Rp {{ number_format($branchComparison['totals']['cogs'], 0, ',', '.') }}</td>
+                        <td class="text-end text-success">Rp {{ number_format($branchComparison['totals']['gross_profit'], 0, ',', '.') }}</td>
+                        <td class="text-center">{{ number_format($branchComparison['totals']['products_count'], 0, ',', '.') }}</td>
+                        <td class="text-end">Rp {{ number_format($branchComparison['totals']['inventory_value'], 0, ',', '.') }}</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+    @endif
+
     <!-- Row 3: Grafik Penjualan 7 Hari Terakhir & Produk Terlaris -->
     <div class="row g-4 mb-4">
         <!-- Grafik Penjualan vs Pembelian -->
@@ -273,7 +383,12 @@
                                     <tr>
                                         <td>
                                             <div class="fw-bold text-primary">{{ $sale->invoice_number }}</div>
-                                            <small class="text-muted">{{ $sale->transaction_date->format('d/m/Y H:i') }}</small>
+                                            <small class="text-muted">
+                                                {{ $sale->transaction_date->format('d/m/Y H:i') }}
+                                                @if(!empty($isAllBranchesMode) && $sale->branch)
+                                                    &bull; <span class="text-info-emphasis">{{ $sale->branch->name }}</span>
+                                                @endif
+                                            </small>
                                         </td>
                                         <td>{{ $sale->user?->name ?? 'Kasir' }}</td>
                                         <td>{{ $sale->customer?->name ?? 'Umum' }}</td>
@@ -312,7 +427,12 @@
                             <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
                                 <div>
                                     <div class="fw-semibold text-dark">{{ $prod->name }}</div>
-                                    <small class="text-muted">Min: {{ $prod->min_stock }} {{ $prod->unit?->short_name ?? 'pcs' }}</small>
+                                    <small class="text-muted">
+                                        Min: {{ $prod->min_stock }} {{ $prod->unit?->short_name ?? 'pcs' }}
+                                        @if(!empty($isAllBranchesMode) && $prod->branch)
+                                            &bull; <span class="text-info-emphasis">{{ $prod->branch->name }}</span>
+                                        @endif
+                                    </small>
                                 </div>
                                 <span class="badge bg-danger rounded-pill px-3 py-2">
                                     Sisa {{ $prod->stock }} {{ $prod->unit?->short_name ?? 'pcs' }}

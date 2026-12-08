@@ -53,8 +53,12 @@ class DatabaseSeeder extends Seeder
         // 2. Permissions (Sinkronkan katalog lengkap 6 grup modul)
         Permission::ensureCatalogSeeded();
 
+        // 2b. Default Headquarters Branch
+        $defaultBranch = \App\Models\Branch::ensureDefaultBranch();
+
         // 3. Users
         $superAdmin = User::create([
+            'branch_id' => null, // Akses lintas semua cabang
             'role_id' => $superAdminRole->id,
             'name' => 'Super Administrator',
             'username' => 'admin',
@@ -65,6 +69,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $kasir = User::create([
+            'branch_id' => $defaultBranch?->id,
             'role_id' => $kasirRole->id,
             'name' => 'Kasir Utama',
             'username' => 'kasir',
@@ -75,6 +80,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $gudang = User::create([
+            'branch_id' => $defaultBranch?->id,
             'role_id' => $gudangRole->id,
             'name' => 'Staf Gudang',
             'username' => 'gudang',
@@ -85,6 +91,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $owner = User::create([
+            'branch_id' => null, // Akses lintas semua cabang
             'role_id' => $ownerRole->id,
             'name' => 'Owner / Direktur',
             'username' => 'owner',
@@ -336,10 +343,12 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($products as $pData) {
+            $pData['branch_id'] = $defaultBranch?->id;
             $product = Product::create($pData);
 
             // Record initial stock movement
             StockMovement::create([
+                'branch_id' => $defaultBranch?->id,
                 'product_id' => $product->id,
                 'user_id' => $superAdmin->id,
                 'type' => 'initial',

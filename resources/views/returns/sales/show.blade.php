@@ -50,11 +50,9 @@
                 @endif
             </div>
         </div>
-        @if($saleReturn->notes)
-            <div class="mt-3 pt-3 border-top small text-muted">
-                <strong>Catatan:</strong> {{ $saleReturn->notes }}
-            </div>
-        @endif
+        <div class="mt-3 pt-3 border-top small text-muted">
+            <strong>Keterangan:</strong> {{ $saleReturn->notes ?: '-' }}
+        </div>
     </div>
 
     <!-- Tabel 1: Barang yang Dikembalikan Pelanggan -->

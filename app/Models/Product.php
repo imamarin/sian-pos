@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\BranchContext;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -10,7 +11,17 @@ class Product extends Model
 {
     use HasFactory, SoftDeletes;
 
+    protected static function booted(): void
+    {
+        static::creating(function (Product $product) {
+            if (empty($product->branch_id)) {
+                $product->branch_id = BranchContext::operationalBranchId();
+            }
+        });
+    }
+
     protected $fillable = [
+        'branch_id',
         'category_id',
         'unit_id',
         'sku',
@@ -118,6 +129,11 @@ class Product extends Model
     public function getFinalPriceAttribute(): float
     {
         return max(0, (float) $this->selling_price - $this->unit_discount);
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function category()

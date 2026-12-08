@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Purchase;
 use App\Models\PurchaseDetail;
 use App\Models\PurchaseReceipt;
 use App\Models\Supplier;
 use App\Services\PurchaseService;
+use App\Support\BranchContext;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -75,18 +77,19 @@ class PurchaseReceiptController extends Controller
             ->sortByDesc('total_remaining')
             ->values();
 
-        // 3. Riwayat Pengambilan Barang oleh Tim Gudang
-        $receipts = PurchaseReceipt::with(['purchase.supplier', 'user', 'details.product.unit'])
+        // 3. Riwayat Pengambilan Barang oleh Tim Gudang (scoped per cabang aktif atau semua cabang)
+        $receiptsQuery = PurchaseReceipt::with(['purchase.supplier', 'user', 'branch', 'details.product.unit'])
             ->latest('receipt_date')
-            ->latest('id')
-            ->paginate(15, ['*'], 'history_page')
+            ->latest('id');
+        BranchContext::applyScope($receiptsQuery);
+        $receipts = $receiptsQuery->paginate(15, ['*'], 'history_page')
             ->withQueryString();
 
         $summary = [
             'pending_po_count' => Purchase::whereIn('receive_status', ['pending', 'partial'])->count(),
             'total_owner_units' => (int) $unreceivedDetails->sum(fn ($d) => max(0, (int) $d->qty - (int) $d->received_qty)),
             'total_owner_products' => $ownerStockByProduct->count(),
-            'total_receipts_count' => PurchaseReceipt::count(),
+            'total_receipts_count' => BranchContext::applyScope(PurchaseReceipt::query())->count(),
         ];
 
         $suppliers = Supplier::where('status', true)->orderBy('name')->get();
@@ -103,19 +106,24 @@ class PurchaseReceiptController extends Controller
 
     public function create(Purchase $purchase)
     {
-        $purchase->load(['supplier', 'user', 'details.product.unit', 'receipts.user', 'receipts.details.product.unit']);
+        $purchase->load(['supplier', 'user', 'details.product.unit', 'receipts.user', 'receipts.branch', 'receipts.details.product.unit']);
 
         if ($purchase->receive_status === 'received' || $purchase->total_remaining_qty <= 0) {
             return redirect()->route('purchases.show', $purchase->id)
                 ->with('info', "Seluruh barang pada PO #{$purchase->purchase_number} sudah diambil ke stok gudang.");
         }
 
-        return view('purchase-receipts.create', compact('purchase'));
+        $branches = Branch::where('status', true)->orderByDesc('is_headquarters')->orderBy('id')->get();
+        $canSelectBranch = BranchContext::canSwitchBranch();
+        $defaultBranchId = BranchContext::operationalBranchId();
+
+        return view('purchase-receipts.create', compact('purchase', 'branches', 'canSelectBranch', 'defaultBranchId'));
     }
 
     public function store(Request $request, Purchase $purchase)
     {
         $validated = $request->validate([
+            'branch_id' => ['nullable', 'exists:branches,id'],
             'receipt_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
             'items' => ['required', 'array', 'min:1'],
@@ -127,11 +135,16 @@ class PurchaseReceiptController extends Controller
             'items.required' => 'Daftar barang pengambilan tidak valid.',
         ]);
 
+        // Staf cabang terkunci ke cabangnya sendiri; Super Admin/Owner boleh memilih cabang tujuan
+        if (!BranchContext::canSwitchBranch() || empty($validated['branch_id'])) {
+            $validated['branch_id'] = BranchContext::operationalBranchId();
+        }
+
         try {
             $receipt = $this->purchaseService->receivePurchaseItems($purchase, $validated, Auth::id());
 
             return redirect()->route('purchase-receipts.show', $receipt->id)
-                ->with('success', "Pengambilan barang #{$receipt->receipt_number} berhasil dicatat dan stok produk di toko/POS telah bertambah!");
+                ->with('success', "Pengambilan barang #{$receipt->receipt_number} berhasil dicatat dan stok cabang telah bertambah!");
         } catch (Exception $e) {
             return back()->withInput()->with('error', 'Gagal memproses pengambilan gudang: ' . $e->getMessage());
         }
@@ -140,6 +153,7 @@ class PurchaseReceiptController extends Controller
     public function show(PurchaseReceipt $purchaseReceipt)
     {
         $purchaseReceipt->load([
+            'branch',
             'purchase.supplier',
             'purchase.user',
             'user',

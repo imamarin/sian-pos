@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Services\ReturnService;
+use App\Support\BranchContext;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +19,9 @@ class SaleReturnController extends Controller
 
     public function index()
     {
-        $returns = SaleReturn::with(['sale.customer', 'user', 'details.product', 'exchanges.product'])->latest('return_date')->paginate(15);
+        $query = SaleReturn::with(['sale.customer', 'user', 'details.product', 'exchanges.product', 'branch'])->latest('return_date');
+        BranchContext::applyScope($query);
+        $returns = $query->paginate(15);
         return view('returns.sales.index', compact('returns'));
     }
 
@@ -31,8 +34,16 @@ class SaleReturnController extends Controller
             $sale = Sale::with(['details.product', 'customer'])->findOrFail($saleId);
         }
 
-        $completedSales = Sale::where('status', 'completed')->latest('transaction_date')->limit(30)->get();
-        $products = Product::with('unit')->where('status', true)->orderBy('name')->get();
+        $completedSalesQuery = Sale::where('status', 'completed')->latest('transaction_date')->limit(30);
+        BranchContext::applyScope($completedSalesQuery);
+        $completedSales = $completedSalesQuery->get();
+
+        $branchId = $sale?->branch_id ?? BranchContext::operationalBranchId();
+        $productsQuery = Product::with('unit')->where('status', true)->orderBy('name');
+        if ($branchId !== null) {
+            $productsQuery->where('branch_id', $branchId);
+        }
+        $products = $productsQuery->get();
 
         return view('returns.sales.create', compact('sale', 'completedSales', 'products'));
     }

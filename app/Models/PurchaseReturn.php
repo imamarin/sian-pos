@@ -10,6 +10,7 @@ class PurchaseReturn extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'return_number',
         'purchase_id',
         'supplier_id',
@@ -26,6 +27,11 @@ class PurchaseReturn extends Model
             'return_date' => 'datetime',
             'total_amount' => 'decimal:2',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function purchase()

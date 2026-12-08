@@ -3,13 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Unit;
+use App\Support\BranchContext;
 use Illuminate\Http\Request;
 
 class UnitController extends Controller
 {
     public function index()
     {
-        $units = Unit::withCount('products')->latest()->paginate(10);
+        $units = Unit::withCount(['products' => function ($query) {
+            BranchContext::applyScope($query);
+        }])->latest()->paginate(10);
         return view('units.index', compact('units'));
     }
 

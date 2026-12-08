@@ -11,6 +11,7 @@ use App\Models\ReceivablePayment;
 use App\Models\ReceivablePaymentAllocation;
 use App\Models\Sale;
 use App\Models\Supplier;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -99,6 +100,7 @@ class DebtService
             $paymentNumber = $this->generateReceivablePaymentNumber();
 
             $payment = ReceivablePayment::create([
+                'branch_id' => $currentShift?->branch_id ?? BranchContext::operationalBranchId(),
                 'payment_number' => $paymentNumber,
                 'customer_id' => $customer->id,
                 'user_id' => $userId,

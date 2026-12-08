@@ -1556,6 +1556,405 @@ class DebtSystemTest extends TestCase
             ->assertStatus(200)
             ->assertSee($product->name);
     }
+
+    public function test_multi_branch_crud_switcher_and_product_isolation(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $branch1 = \App\Models\Branch::where('is_headquarters', true)->firstOrFail();
+        $branch1Product = Product::where('branch_id', $branch1->id)->firstOrFail();
+
+        // 1. Admin creates Branch 2 via CRUD endpoint
+        $this->actingAs($admin)->post(route('branches.store'), [
+            'code' => 'CBG-02',
+            'name' => 'Cabang Bandung',
+            'address' => 'Jl. Asia Afrika No. 10',
+            'phone' => '022-123456',
+            'status' => 1,
+        ])->assertRedirect(route('branches.index'));
+
+        $branch2 = \App\Models\Branch::where('code', 'CBG-02')->firstOrFail();
+        $this->assertEquals('Cabang Bandung', $branch2->name);
+
+        // 2. Create a staff user locked to Branch 2
+        $kasirRole = \App\Models\Role::where('slug', 'kasir')->firstOrFail();
+        $kasirBandung = User::create([
+            'name' => 'Kasir Bandung',
+            'username' => 'kasir_bdg',
+            'email' => 'kasir.bdg@example.com',
+            'password' => bcrypt('password'),
+            'role_id' => $kasirRole->id,
+            'branch_id' => $branch2->id,
+            'status' => true,
+        ]);
+
+        // 3. Branch 2 can create a product with the EXACT same SKU as Branch 1 (Opsi 2: 100% independent products)
+        $this->actingAs($admin)->post(route('branches.switch'), ['branch_id' => $branch2->id])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('products.store'), [
+            'category_id' => $branch1Product->category_id,
+            'unit_id' => $branch1Product->unit_id,
+            'sku' => $branch1Product->sku,
+            'barcode' => 'BDG-BARCODE-001',
+            'name' => 'Produk Khusus Bandung',
+            'cost_price' => 12000,
+            'selling_price' => 18000,
+            'stock' => 25,
+            'min_stock' => 5,
+            'status' => 1,
+        ])->assertRedirect(route('products.index'));
+
+        $branch2Product = Product::where('branch_id', $branch2->id)->where('sku', $branch1Product->sku)->firstOrFail();
+        $this->assertEquals(25, (float) $branch2Product->stock);
+        $this->assertNotEquals($branch1Product->id, $branch2Product->id);
+
+        // 4. Branch 2 Kasir only sees Branch 2 product, NOT Branch 1 product, and cannot switch branches
+        $this->actingAs($kasirBandung)->get(route('pos.index'))
+            ->assertStatus(200)
+            ->assertSee('Produk Khusus Bandung')
+            ->assertDontSee($branch1Product->name);
+
+        $this->actingAs($kasirBandung)->post(route('branches.switch'), ['branch_id' => $branch1->id])
+            ->assertStatus(403);
+
+        // 5. Customers are shared across branches (Global)
+        $customer = Customer::firstOrFail();
+        $this->actingAs($kasirBandung)->get(route('pos.index'))
+            ->assertSee($customer->name);
+    }
+
+    public function test_multi_branch_owner_po_pickup_clones_product_into_branch(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $branch1 = \App\Models\Branch::where('is_headquarters', true)->firstOrFail();
+        $branch2 = \App\Models\Branch::create([
+            'code' => 'CBG-02',
+            'name' => 'Cabang Surabaya',
+            'status' => true,
+        ]);
+
+        $supplier = Supplier::firstOrFail();
+        $branch1Product = Product::where('branch_id', $branch1->id)->firstOrFail();
+        $initialBranch1Stock = (float) $branch1Product->stock;
+
+        // 1. Owner purchases 50 units centrally from supplier
+        $this->actingAs($admin)->post(route('purchases.store'), [
+            'supplier_id' => $supplier->id,
+            'purchase_date' => now()->toDateString(),
+            'payment_method' => 'cash',
+            'paid_amount' => 500000,
+            'items' => [[
+                'product_id' => $branch1Product->id,
+                'qty' => 50,
+                'cost_price' => 10000,
+                'discount' => 0,
+            ]],
+        ])->assertRedirect();
+
+        $purchase = Purchase::latest('id')->firstOrFail();
+        $detail = $purchase->details()->firstOrFail();
+        $this->assertEquals(0, (int) $detail->received_qty);
+        $this->assertEquals($initialBranch1Stock, (float) $branch1Product->fresh()->stock);
+
+        // 2. Branch 2 Warehouse picks up 15 units from Owner's PO
+        $this->actingAs($admin)->post(route('purchase-receipts.store', $purchase->id), [
+            'branch_id' => $branch2->id,
+            'receipt_date' => now()->toDateString(),
+            'notes' => 'Pengambilan batch pertama untuk Surabaya',
+            'items' => [[
+                'purchase_detail_id' => $detail->id,
+                'qty_received' => 15,
+            ]],
+        ])->assertRedirect();
+
+        // Branch 1 stock unchanged; Branch 2 auto-cloned product gets +15 stock
+        $this->assertEquals($initialBranch1Stock, (float) $branch1Product->fresh()->stock);
+        $branch2Cloned = Product::where('branch_id', $branch2->id)
+            ->where('sku', $branch1Product->sku)
+            ->firstOrFail();
+        $this->assertEquals(15, (float) $branch2Cloned->stock);
+        $this->assertEquals(15, (int) $detail->fresh()->received_qty);
+        $this->assertEquals('partial', $purchase->fresh()->receive_status);
+    }
+
+    public function test_inter_branch_stock_transfer_updates_stocks_and_excludes_shrinkage(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $branch1 = \App\Models\Branch::where('is_headquarters', true)->firstOrFail();
+        $branch2 = \App\Models\Branch::create([
+            'code' => 'CBG-02',
+            'name' => 'Cabang Semarang',
+            'status' => true,
+        ]);
+
+        $branch1Product = Product::where('branch_id', $branch1->id)->firstOrFail();
+        $branch1Product->update(['stock' => 40, 'cost_price' => 15000]);
+
+        // Transfer 10 qty from Branch 1 to Branch 2
+        $this->actingAs($admin)->post(route('stock-transfers.store'), [
+            'from_branch_id' => $branch1->id,
+            'to_branch_id' => $branch2->id,
+            'transfer_date' => now()->toDateString(),
+            'notes' => 'Mutasi stok pembukaan cabang',
+            'items' => [[
+                'product_id' => $branch1Product->id,
+                'qty' => 10,
+            ]],
+        ])->assertRedirect();
+
+        $transfer = \App\Models\StockTransfer::latest('id')->firstOrFail();
+        $this->assertEquals($branch1->id, $transfer->from_branch_id);
+        $this->assertEquals($branch2->id, $transfer->to_branch_id);
+
+        // Verify stocks updated on both branches
+        $this->assertEquals(30, (float) $branch1Product->fresh()->stock);
+        $destProduct = Product::where('branch_id', $branch2->id)
+            ->where('sku', $branch1Product->sku)
+            ->firstOrFail();
+        $this->assertEquals(10, (float) $destProduct->stock);
+
+        // Verify UI pages render (including create form & AJAX branch products endpoint)
+        $this->actingAs($admin)->get(route('stock-transfers.create'))->assertStatus(200)->assertSee('Buat Transfer Stok Antar Cabang');
+        $this->actingAs($admin)->getJson(route('stock-transfers.branch-products', $branch1->id))->assertStatus(200)->assertJsonPath('success', true);
+        $this->actingAs($admin)->get(route('stock-transfers.index'))->assertStatus(200)->assertSee($transfer->transfer_number);
+        $this->actingAs($admin)->get(route('stock-transfers.show', $transfer->id))->assertStatus(200)->assertSee($branch1Product->name);
+
+        // CRITICAL: Verify transfer-out movement is NOT miscounted as Stock Shrinkage
+        $reportService = app(\App\Services\ReportService::class);
+        $shrinkage = $reportService->getStockShrinkageReport(now()->startOfDay(), now()->endOfDay());
+        $this->assertEquals(0, $shrinkage['summary']['total_events']);
+        $this->assertEquals(0.0, (float) $shrinkage['summary']['total_loss']);
+    }
+
+    public function test_multi_branch_consolidated_reports_and_branch_comparison(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $branch1 = \App\Models\Branch::where('is_headquarters', true)->firstOrFail();
+        $branch2 = \App\Models\Branch::create([
+            'code' => 'CBG-02',
+            'name' => 'Cabang Yogyakarta',
+            'status' => true,
+        ]);
+
+        $branch1Product = Product::where('branch_id', $branch1->id)->firstOrFail();
+        $branch1Product->update(['stock' => 50, 'cost_price' => 50000, 'selling_price' => 100000]);
+
+        $branch2Product = Product::create([
+            'branch_id' => $branch2->id,
+            'category_id' => $branch1Product->category_id,
+            'unit_id' => $branch1Product->unit_id,
+            'sku' => 'YOG-001',
+            'name' => 'Kopi Jogja Spesial',
+            'cost_price' => 100000,
+            'selling_price' => 250000,
+            'stock' => 30,
+            'min_stock' => 5,
+            'status' => true,
+        ]);
+
+        // 1. Sale Rp 100.000 in Branch 1
+        $this->actingAs($admin)->post(route('branches.switch'), ['branch_id' => $branch1->id])->assertRedirect();
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $branch1Product->id,
+                'qty' => 1,
+                'selling_price' => 100000,
+                'subtotal' => 100000,
+                'discount' => 0,
+            ]],
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // 2. Sale Rp 250.000 in Branch 2
+        $this->actingAs($admin)->post(route('branches.switch'), ['branch_id' => $branch2->id])->assertRedirect();
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $branch2Product->id,
+                'qty' => 1,
+                'selling_price' => 250000,
+                'subtotal' => 250000,
+                'discount' => 0,
+            ]],
+            'paid_amount' => 250000,
+            'payment_method' => 'transfer',
+        ])->assertStatus(200);
+
+        $reportService = app(\App\Services\ReportService::class);
+        $start = now()->startOfDay();
+        $end = now()->endOfDay();
+
+        // While active branch is Branch 2 -> report ONLY includes Branch 2 (Rp 250.000)
+        $branch2Report = $reportService->getSalesReport($start, $end);
+        $this->assertEquals(1, $branch2Report['summary']['total_transactions']);
+        $this->assertEquals(250000.0, (float) $branch2Report['summary']['total_grand_total']);
+
+        // Switch to ALL BRANCHES (Consolidated) -> report aggregates Branch 1 + Branch 2 (Rp 350.000)
+        $this->actingAs($admin)->post(route('branches.switch'), ['branch_id' => 'all'])->assertRedirect();
+        $consolidatedReport = $reportService->getSalesReport($start, $end);
+        $this->assertEquals(2, $consolidatedReport['summary']['total_transactions']);
+        $this->assertEquals(350000.0, (float) $consolidatedReport['summary']['total_grand_total']);
+
+        // Branch comparison summary accurately breaks down both branches
+        $comparison = $reportService->getBranchComparisonSummary($start, $end);
+        $this->assertCount(2, $comparison['branches']);
+        $this->assertEquals(350000.0, (float) $comparison['totals']['net_sales']);
+
+        // Dashboard renders consolidated mode with Branch Comparison table
+        $this->actingAs($admin)->get(route('dashboard'))
+            ->assertStatus(200)
+            ->assertSee('Konsolidasi: Semua Cabang')
+            ->assertSee('Ringkasan Performa Antar Cabang')
+            ->assertSee('Cabang Yogyakarta');
+    }
+
+    public function test_stock_opname_reason_dropdown_add_delete_and_storage(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 20]);
+
+        // 1. Create form renders default opname reasons & add-new option
+        $this->actingAs($admin)->get(route('stock-opnames.create'))
+            ->assertStatus(200)
+            ->assertSee('Barang Rusak / Cacat')
+            ->assertSee('+ Tambah Pilihan Baru...');
+
+        // 2. Add new custom reason via AJAX endpoint
+        $createRes = $this->actingAs($admin)->postJson(route('stock-opname-reasons.store'), [
+            'name' => 'Kemasan Bocor Saat Pengiriman',
+        ]);
+        $createRes->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('created', true)
+            ->assertJsonPath('data.name', 'Kemasan Bocor Saat Pengiriman');
+
+        $reasonId = $createRes->json('data.id');
+
+        // 3. Duplicate (case-insensitive) reuses existing reason without error
+        $dupRes = $this->actingAs($admin)->postJson(route('stock-opname-reasons.store'), [
+            'name' => 'kemasan bocor saat pengiriman',
+        ]);
+        $dupRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('created', false)
+            ->assertJsonPath('data.id', $reasonId);
+
+        // 4. Submit stock opname with selected custom reason -> saved to detail & stock movement notes
+        $this->actingAs($admin)->post(route('stock-opnames.store'), [
+            'opname_date' => now()->toDateString(),
+            'notes' => 'Opname Mingguan',
+            'items' => [[
+                'product_id' => $product->id,
+                'physical_stock' => 18,
+                'notes' => 'Kemasan Bocor Saat Pengiriman',
+            ]],
+        ])->assertRedirect(route('stock-opnames.index'));
+
+        $detail = \App\Models\StockOpnameDetail::latest('id')->firstOrFail();
+        $this->assertEquals('Kemasan Bocor Saat Pengiriman', $detail->notes);
+
+        $movement = \App\Models\StockMovement::where('type', 'opname')->latest('id')->firstOrFail();
+        $this->assertStringContainsString('Kemasan Bocor Saat Pengiriman', (string) $movement->notes);
+
+        // 5. Submit stock opname with empty reason (optional) still succeeds
+        $this->actingAs($admin)->post(route('stock-opnames.store'), [
+            'opname_date' => now()->toDateString(),
+            'items' => [[
+                'product_id' => $product->id,
+                'physical_stock' => 17,
+                'notes' => '',
+            ]],
+        ])->assertRedirect(route('stock-opnames.index'));
+
+        // 6. Delete custom reason via AJAX endpoint
+        $this->actingAs($admin)->deleteJson(route('stock-opname-reasons.destroy', $reasonId))
+            ->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseMissing('stock_opname_reasons', ['id' => $reasonId]);
+    }
+
+    public function test_stock_opname_reason_product_counts_and_clickable_history_filter(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $products = Product::take(2)->get();
+        $this->assertCount(2, $products);
+
+        $prodA = $products[0];
+        $prodB = $products[1];
+        $prodA->update(['stock' => 20]);
+        $prodB->update(['stock' => 15]);
+
+        // Opname with 2 distinct products under "Barang Rusak / Cacat" and 1 under "Kadaluarsa (Expired)"
+        $this->actingAs($admin)->post(route('stock-opnames.store'), [
+            'opname_date' => now()->toDateString(),
+            'notes' => 'Opname Audit Gudang',
+            'items' => [
+                [
+                    'product_id' => $prodA->id,
+                    'physical_stock' => 18,
+                    'notes' => 'Barang Rusak / Cacat',
+                ],
+                [
+                    'product_id' => $prodB->id,
+                    'physical_stock' => 12,
+                    'notes' => 'Kadaluarsa (Expired)',
+                ],
+            ],
+        ])->assertRedirect(route('stock-opnames.index'));
+
+        // Second opname also flagging prodB as "Barang Rusak / Cacat" -> now 2 distinct products under Barang Rusak / Cacat
+        $this->actingAs($admin)->post(route('stock-opnames.store'), [
+            'opname_date' => now()->toDateString(),
+            'notes' => 'Opname Lanjutan',
+            'items' => [
+                [
+                    'product_id' => $prodB->id,
+                    'physical_stock' => 11,
+                    'notes' => 'Barang Rusak / Cacat',
+                ],
+            ],
+        ])->assertRedirect(route('stock-opnames.index'));
+
+        // 1. Index shows Rekap Jumlah Produk per Alasan with clickable links & accurate counts
+        $indexRes = $this->actingAs($admin)->get(route('stock-opnames.index'));
+        $indexRes->assertStatus(200)
+            ->assertSee('Rekap Jumlah Produk per Alasan Opname')
+            ->assertSee('2 Produk')
+            ->assertSee('1 Produk')
+            ->assertSee(route('stock-opnames.index', ['reason' => 'Barang Rusak / Cacat']), false)
+            ->assertSee(route('stock-opnames.index', ['reason' => 'Kadaluarsa (Expired)']), false);
+
+        // 2. Clicking "1 Produk" on "Kadaluarsa (Expired)" shows ONLY prodB's opname history under that reason
+        $filteredRes = $this->actingAs($admin)->get(route('stock-opnames.index', ['reason' => 'Kadaluarsa (Expired)']));
+        $filteredRes->assertStatus(200)
+            ->assertSee('Riwayat Stok Opname Produk')
+            ->assertSee('Kadaluarsa (Expired)')
+            ->assertSee($prodB->name)
+            ->assertDontSee($prodA->name);
+
+        // 3. Edit reason name -> automatically syncs stock_opname_details & stock_movements
+        $damagedReason = \App\Models\StockOpnameReason::where('name', 'Barang Rusak / Cacat')->firstOrFail();
+        $this->actingAs($admin)->put(route('stock-opname-reasons.update', $damagedReason->id), [
+            'name' => 'Barang Rusak Parah',
+        ])->assertRedirect(route('stock-opnames.index', ['tab' => 'reasons']));
+
+        $this->assertDatabaseHas('stock_opname_reasons', ['id' => $damagedReason->id, 'name' => 'Barang Rusak Parah']);
+        $this->assertEquals(2, \App\Models\StockOpnameDetail::where('notes', 'Barang Rusak Parah')->count());
+        $this->assertEquals(0, \App\Models\StockOpnameDetail::where('notes', 'Barang Rusak / Cacat')->count());
+        $this->assertGreaterThanOrEqual(2, \App\Models\StockMovement::where('type', 'opname')->where('notes', 'like', '% - Barang Rusak Parah')->count());
+
+        // 4. Duplicate rename via AJAX returns 422
+        $expiredReason = \App\Models\StockOpnameReason::where('name', 'Kadaluarsa (Expired)')->firstOrFail();
+        $this->actingAs($admin)->putJson(route('stock-opname-reasons.update', $expiredReason->id), [
+            'name' => 'barang rusak parah',
+        ])->assertStatus(422)->assertJsonPath('success', false);
+
+        // 5. Delete via HTML form redirects back to reasons tab
+        $this->actingAs($admin)->delete(route('stock-opname-reasons.destroy', $expiredReason->id))
+            ->assertRedirect(route('stock-opnames.index', ['tab' => 'reasons']));
+        $this->assertDatabaseMissing('stock_opname_reasons', ['id' => $expiredReason->id]);
+    }
 }
 
 

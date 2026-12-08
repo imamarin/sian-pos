@@ -104,7 +104,15 @@
                             <td class="text-end fw-bold {{ $diffValue < 0 ? 'text-danger' : ($diffValue > 0 ? 'text-success' : 'text-muted') }}">
                                 {{ $diffValue > 0 ? '+' : '' }}Rp {{ number_format($diffValue, 0, ',', '.') }}
                             </td>
-                            <td class="small text-muted">{{ $det->notes ?? '-' }}</td>
+                            <td class="small text-muted">
+                                @if(!empty($det->notes))
+                                    <a href="{{ route('stock-opnames.index', ['reason' => $det->notes]) }}#filtered-opname-history" class="badge bg-light text-primary border text-decoration-none" title="Lihat semua riwayat opname dengan alasan ini">
+                                        {{ $det->notes }}
+                                    </a>
+                                @else
+                                    -
+                                @endif
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>

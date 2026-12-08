@@ -53,8 +53,9 @@
                 <div class="small text-muted">{{ $purchaseReceipt->purchase?->supplier?->name ?? '-' }}</div>
             </div>
             <div class="col-md-3">
-                <small class="text-muted d-block">Petugas Gudang Penerima</small>
-                <div class="fw-bold">{{ $purchaseReceipt->user?->name ?? 'Gudang' }}</div>
+                <small class="text-muted d-block">Cabang & Petugas Penerima</small>
+                <div class="fw-bold text-primary">{{ $purchaseReceipt->branch?->name ?? 'Cabang Pusat' }}</div>
+                <small class="text-muted">{{ $purchaseReceipt->user?->name ?? 'Gudang' }}</small>
             </div>
         </div>
         @if($purchaseReceipt->notes)

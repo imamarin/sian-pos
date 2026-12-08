@@ -538,6 +538,11 @@
                 <i class="bi bi-clipboard-check"></i> Stok Opname
             </a>
             @endif
+            @if($u->hasPermission(['transfers.manage', 'stocks.manage']))
+            <a href="{{ route('stock-transfers.index') }}" class="nav-link-custom {{ request()->routeIs('stock-transfers.*') ? 'active' : '' }}">
+                <i class="bi bi-truck-flatbed"></i> Transfer Antar Cabang
+            </a>
+            @endif
             @endif
 
             <!-- Nav: Pembelian & Supplier -->
@@ -651,8 +656,13 @@
             @endif
 
             <!-- Nav: Pengaturan -->
-            @if($u->hasPermission(['users.manage', 'settings.manage']))
+            @if($u->hasPermission(['users.manage', 'branches.manage', 'settings.manage']))
             <div class="sidebar-heading">Sistem & Pengaturan</div>
+            @if($u->hasPermission('branches.manage'))
+            <a href="{{ route('branches.index') }}" class="nav-link-custom {{ request()->routeIs('branches.*') ? 'active' : '' }}">
+                <i class="bi bi-shop-window"></i> Kelola Cabang
+            </a>
+            @endif
             @if($u->hasPermission('users.manage'))
             <a href="{{ route('users.index') }}" class="nav-link-custom {{ request()->routeIs('users.*') ? 'active' : '' }}">
                 <i class="bi bi-person-gear"></i> Kelola Pengguna
@@ -717,6 +727,42 @@
             <button class="btn btn-light me-3" id="sidebarToggle" type="button" title="Buka / Sembunyikan Menu Sidebar" aria-label="Toggle Sidebar">
                 <i class="bi bi-list fs-5"></i>
             </button>
+
+            <!-- Branch Switcher / Active Branch Badge -->
+            @php
+                $canSwitchBranch = \App\Support\BranchContext::canSwitchBranch();
+                $activeBranchId = \App\Support\BranchContext::currentBranchId();
+                $activeBranchObj = \App\Support\BranchContext::currentBranch();
+                $allActiveBranches = \Illuminate\Support\Facades\Schema::hasTable('branches')
+                    ? \App\Models\Branch::where('status', true)->orderByDesc('is_headquarters')->orderBy('id')->get()
+                    : collect();
+            @endphp
+            @if($allActiveBranches->isNotEmpty())
+                <div class="me-2 me-md-3">
+                    @if($canSwitchBranch)
+                        <form action="{{ route('branches.switch') }}" method="POST" class="d-inline-flex align-items-center">
+                            @csrf
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-primary-subtle text-primary border-primary-subtle">
+                                    <i class="bi bi-shop"></i>
+                                </span>
+                                <select name="branch_id" class="form-select form-select-sm border-primary-subtle fw-semibold text-dark" style="max-width: 210px;" onchange="this.form.submit()" title="Pilih Cabang Aktif">
+                                    <option value="all" {{ is_null($activeBranchId) ? 'selected' : '' }}>Semua Cabang (Konsolidasi)</option>
+                                    @foreach($allActiveBranches as $ab)
+                                        <option value="{{ $ab->id }}" {{ $activeBranchId === $ab->id ? 'selected' : '' }}>
+                                            {{ $ab->code }} - {{ $ab->name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </form>
+                    @else
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill">
+                            <i class="bi bi-shop me-1"></i> {{ $activeBranchObj?->name ?? 'Cabang Pusat' }}
+                        </span>
+                    @endif
+                </div>
+            @endif
 
             <!-- Status Shift Kasir Terkini -->
             @php

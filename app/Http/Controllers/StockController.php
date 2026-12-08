@@ -9,6 +9,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ReportService;
 use App\Services\StockService;
+use App\Support\BranchContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Exception;
 use Illuminate\Http\Request;
@@ -23,7 +24,8 @@ class StockController extends Controller
 
     public function index(Request $request)
     {
-        $query = Product::with(['category', 'unit'])->latest();
+        $query = Product::with(['category', 'unit', 'branch'])->latest();
+        BranchContext::applyScope($query);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -47,9 +49,9 @@ class StockController extends Controller
         $products = $query->paginate(15)->withQueryString();
         $categories = Category::where('status', true)->orderBy('name')->get();
 
-        $totalStockUnits = (int) Product::sum('stock');
-        $lowStockCount   = (int) Product::lowStock()->count();
-        $emptyStockCount = (int) Product::where('stock', '<=', 0)->count();
+        $totalStockUnits = (int) BranchContext::applyScope(Product::query())->sum('stock');
+        $lowStockCount   = (int) BranchContext::applyScope(Product::lowStock())->count();
+        $emptyStockCount = (int) BranchContext::applyScope(Product::where('stock', '<=', 0))->count();
 
         return view('stocks.index', compact('products', 'categories', 'totalStockUnits', 'lowStockCount', 'emptyStockCount'));
     }
@@ -84,7 +86,8 @@ class StockController extends Controller
             );
         }
 
-        $query = StockMovement::with(['product.category', 'product.unit', 'user']);
+        $query = StockMovement::with(['product.category', 'product.unit', 'user', 'branch']);
+        BranchContext::applyScope($query);
 
         if ($start && $end) {
             $query->whereBetween('created_at', [$start, $end]);
@@ -149,7 +152,9 @@ class StockController extends Controller
 
         $movements = $query->latest('created_at')->latest('id')->paginate(25)->withQueryString();
 
-        $products = Product::with('unit')->orderBy('name')->get();
+        $productsQuery = Product::with('unit')->orderBy('name');
+        BranchContext::applyScope($productsQuery);
+        $products = $productsQuery->get();
         $categories = Category::where('status', true)->orderBy('name')->get();
         $users = User::orderBy('name')->get();
 
@@ -230,11 +235,7 @@ class StockController extends Controller
             'net_movement' => round($totalIn - $totalOut, 3),
         ];
 
-        $settings = [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Alamat Toko'),
-            'store_phone' => Setting::get('store_phone', '-'),
-        ];
+        $settings = BranchContext::storeProfile();
 
         $pdf = Pdf::loadView('stocks.history_pdf', [
             'records' => $records,

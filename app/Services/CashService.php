@@ -7,6 +7,8 @@ use App\Models\CashTransaction;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
+use App\Models\User;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +20,7 @@ class CashService
      *
      * @throws Exception
      */
-    public function openShift(int $userId, float $openingCash, ?string $notes = null): CashShift
+    public function openShift(int $userId, float $openingCash, ?string $notes = null, ?int $branchId = null): CashShift
     {
         // Check if there is already an open shift for this user
         $existing = CashShift::where('user_id', $userId)->where('status', 'open')->first();
@@ -26,7 +28,11 @@ class CashService
             throw new Exception('Anda masih memiliki sesi shift kasir yang aktif. Harap tutup shift sebelumnya terlebih dahulu.');
         }
 
+        $user = User::find($userId);
+        $resolvedBranchId = $branchId ?? BranchContext::operationalBranchId($user);
+
         return CashShift::create([
+            'branch_id' => $resolvedBranchId,
             'user_id' => $userId,
             'opening_cash' => $openingCash,
             'opened_at' => Carbon::now(),
@@ -150,9 +156,19 @@ class CashService
         float $amount,
         ?string $refType = null,
         ?int $refId = null,
-        ?string $description = null
+        ?string $description = null,
+        ?int $branchId = null
     ): CashTransaction {
+        $resolvedBranchId = $branchId;
+        if ($resolvedBranchId === null && $cashShiftId) {
+            $resolvedBranchId = CashShift::where('id', $cashShiftId)->value('branch_id');
+        }
+        if ($resolvedBranchId === null) {
+            $resolvedBranchId = BranchContext::operationalBranchId(User::find($userId));
+        }
+
         return CashTransaction::create([
+            'branch_id' => $resolvedBranchId,
             'cash_shift_id' => $cashShiftId,
             'user_id' => $userId,
             'type' => $type,

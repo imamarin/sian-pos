@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -12,15 +13,18 @@ class UserController extends Controller
 {
     public function index()
     {
-        $users = User::with('role')->latest()->paginate(10);
+        Branch::ensureDefaultBranch();
+        $users = User::with(['role', 'branch'])->latest()->paginate(10);
         $roles = Role::all();
+        $branches = Branch::where('status', true)->orderByDesc('is_headquarters')->orderBy('id')->get();
 
-        return view('users.index', compact('users', 'roles'));
+        return view('users.index', compact('users', 'roles', 'branches'));
     }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
+            'branch_id' => ['nullable', 'exists:branches,id'],
             'role_id' => ['required', 'exists:roles,id'],
             'name' => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'max:50', 'unique:users,username'],
@@ -43,6 +47,7 @@ class UserController extends Controller
     public function update(Request $request, User $user)
     {
         $validated = $request->validate([
+            'branch_id' => ['nullable', 'exists:branches,id'],
             'role_id' => ['required', 'exists:roles,id'],
             'name' => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'max:50', 'unique:users,username,' . $user->id],

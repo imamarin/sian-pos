@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Support\BranchContext;
 use Exception;
 use Illuminate\Support\Facades\DB;
 
@@ -40,6 +41,7 @@ class StockService
         $lockedProduct->save();
 
         return StockMovement::create([
+            'branch_id' => $lockedProduct->branch_id ?? BranchContext::operationalBranchId(),
             'product_id' => $lockedProduct->id,
             'user_id' => $userId,
             'type' => $type,
@@ -79,6 +81,7 @@ class StockService
 
         // Difference is 0, just return dummy movement or log
         return StockMovement::create([
+            'branch_id' => $lockedProduct->branch_id ?? BranchContext::operationalBranchId(),
             'product_id' => $lockedProduct->id,
             'user_id' => $userId,
             'type' => $type,
@@ -111,6 +114,7 @@ class StockService
         $currentStock = (float) $lockedProduct->stock;
 
         return StockMovement::create([
+            'branch_id' => $lockedProduct->branch_id ?? BranchContext::operationalBranchId(),
             'product_id' => $lockedProduct->id,
             'user_id' => $userId,
             'type' => 'adjustment',

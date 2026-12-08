@@ -26,11 +26,22 @@
                         <th>Pelanggan</th>
                         <th>Metode Refund</th>
                         <th class="text-end">Total Nilai Refund</th>
+                        <th>Keterangan</th>
                         <th class="text-center" style="width: 100px;">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($returns as $index => $ret)
+                        @php
+                            $itemReasons = $ret->details
+                                ->pluck('reason')
+                                ->map(fn ($r) => trim((string) $r))
+                                ->filter()
+                                ->unique()
+                                ->values();
+                            $noteText = trim((string) ($ret->notes ?? ''));
+                            $extraReasons = $itemReasons->filter(fn ($r) => strcasecmp($r, $noteText) !== 0)->implode(', ');
+                        @endphp
                         <tr>
                             <td>{{ $returns->firstItem() + $index }}</td>
                             <td>
@@ -66,6 +77,20 @@
                                     </div>
                                 @endif
                             </td>
+                            <td style="max-width: 260px;">
+                                @if($noteText !== '')
+                                    <div class="small text-dark text-truncate" title="{{ $noteText }}">{{ $noteText }}</div>
+                                    @if($extraReasons !== '')
+                                        <div class="text-muted text-truncate" style="font-size: 0.72rem;" title="{{ $extraReasons }}">
+                                            Alasan: {{ $extraReasons }}
+                                        </div>
+                                    @endif
+                                @elseif($extraReasons !== '')
+                                    <div class="small text-muted text-truncate" title="{{ $extraReasons }}">{{ $extraReasons }}</div>
+                                @else
+                                    <span class="text-muted small">-</span>
+                                @endif
+                            </td>
                             <td class="text-center">
                                 <a href="{{ route('returns.sales.show', $ret->id) }}" class="btn btn-sm btn-light border" title="Lihat Rincian Retur">
                                     <i class="bi bi-eye text-primary"></i>
@@ -74,7 +99,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="text-center py-5 text-muted">Belum ada transaksi retur penjualan.</td>
+                            <td colspan="9" class="text-center py-5 text-muted">Belum ada transaksi retur penjualan.</td>
                         </tr>
                     @endforelse
                 </tbody>

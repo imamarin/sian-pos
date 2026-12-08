@@ -10,6 +10,7 @@ class StockMovement extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'product_id',
         'user_id',
         'type',
@@ -30,6 +31,11 @@ class StockMovement extends Model
             'stock_before' => 'float',
             'stock_after' => 'float',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function product()
@@ -63,7 +69,9 @@ class StockMovement extends Model
             'opname' => 'Stok Opname',
             'adjustment' => $this->is_damaged_return
                 ? 'Retur Rusak (Non-Stok)'
-                : ($this->qty_in > 0 ? 'Masuk Manual' : 'Keluar Manual'),
+                : ($this->reference_type === StockTransfer::class
+                    ? ($this->qty_in > 0 ? 'Transfer Masuk Cabang' : 'Transfer Keluar Cabang')
+                    : ($this->qty_in > 0 ? 'Masuk Manual' : 'Keluar Manual')),
             default => ucfirst((string) $this->type),
         };
     }
@@ -101,6 +109,7 @@ class StockMovement extends Model
             SaleReturn::class => route('returns.sales.show', $this->reference_id),
             PurchaseReturn::class => route('returns.purchases.show', $this->reference_id),
             StockOpname::class => route('stock-opnames.show', $this->reference_id),
+            StockTransfer::class => route('stock-transfers.show', $this->reference_id),
             default => null,
         };
     }

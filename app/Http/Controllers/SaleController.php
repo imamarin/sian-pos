@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Sale;
 use App\Models\Setting;
+use App\Support\BranchContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 
@@ -11,7 +12,8 @@ class SaleController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Sale::with(['user', 'customer', 'returns', 'payments'])->latest('transaction_date');
+        $query = Sale::with(['user', 'customer', 'returns', 'payments', 'branch'])->latest('transaction_date');
+        BranchContext::applyScope($query);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -53,28 +55,18 @@ class SaleController extends Controller
 
     public function printReceipt(Sale $sale)
     {
-        $sale->load(['user', 'customer', 'details', 'returns.details', 'payments']);
+        $sale->load(['user', 'customer', 'details', 'returns.details', 'payments', 'branch']);
 
-        $settings = [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Alamat Toko'),
-            'store_phone' => Setting::get('store_phone', '08123456789'),
-            'receipt_footer' => Setting::get('receipt_footer', 'Terima kasih atas kunjungan Anda!'),
-        ];
+        $settings = BranchContext::storeProfile($sale->branch_id);
 
         return view('sales.receipt', compact('sale', 'settings'));
     }
 
     public function downloadPdf(Sale $sale)
     {
-        $sale->load(['user', 'customer', 'details.product.unit', 'returns.details', 'payments']);
+        $sale->load(['user', 'customer', 'details.product.unit', 'returns.details', 'payments', 'branch']);
 
-        $settings = [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Alamat Toko'),
-            'store_phone' => Setting::get('store_phone', '08123456789'),
-            'store_email' => Setting::get('store_email', 'info@toko.test'),
-        ];
+        $settings = BranchContext::storeProfile($sale->branch_id);
 
         $pdf = Pdf::loadView('sales.invoice_pdf', compact('sale', 'settings'))
             ->setPaper('a4', 'portrait');

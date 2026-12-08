@@ -11,6 +11,8 @@ use App\Models\PurchaseDetail;
 use App\Models\PurchaseReceipt;
 use App\Models\PurchaseReceiptDetail;
 use App\Models\Setting;
+use App\Models\User;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -257,8 +259,12 @@ class PurchaseService
 
             $receiptNumber = $this->generateReceiptNumber();
             $receiptDate = !empty($data['receipt_date']) ? Carbon::parse($data['receipt_date']) : Carbon::now();
+            $targetBranchId = !empty($data['branch_id'])
+                ? (int) $data['branch_id']
+                : BranchContext::operationalBranchId(User::find($userId));
 
             $receipt = PurchaseReceipt::create([
+                'branch_id' => $targetBranchId,
                 'receipt_number' => $receiptNumber,
                 'purchase_id' => $lockedPurchase->id,
                 'user_id' => $userId,
@@ -266,15 +272,25 @@ class PurchaseService
                 'notes' => $data['notes'] ?? null,
             ]);
 
+            $branchLabel = $receipt->branch?->name ? " [{$receipt->branch->name}]" : '';
+
             foreach ($validItems as $vItem) {
                 /** @var PurchaseDetail $detail */
                 $detail = $vItem['detail'];
                 $qtyReceived = $vItem['qty_received'];
 
+                // Selesaikan atau kloning otomatis produk ke cabang tujuan pengambilan (Opsi 2: produk per cabang)
+                $sourceProduct = Product::where('id', $detail->product_id)->lockForUpdate()->firstOrFail();
+                $targetProduct = $targetBranchId
+                    ? BranchProductResolver::findOrCloneForBranch($sourceProduct, $targetBranchId, (float) $detail->cost_price)
+                    : $sourceProduct;
+
+                $lockedTargetProduct = Product::where('id', $targetProduct->id)->lockForUpdate()->firstOrFail();
+
                 PurchaseReceiptDetail::create([
                     'purchase_receipt_id' => $receipt->id,
                     'purchase_detail_id' => $detail->id,
-                    'product_id' => $detail->product_id,
+                    'product_id' => $lockedTargetProduct->id,
                     'qty_received' => $qtyReceived,
                     'cost_price' => $detail->cost_price,
                     'notes' => $vItem['notes'],
@@ -284,23 +300,22 @@ class PurchaseService
                 $detail->received_qty = (int) $detail->received_qty + $qtyReceived;
                 $detail->save();
 
-                // Update HPP produk sesuai harga beli pada PO
-                $product = Product::where('id', $detail->product_id)->lockForUpdate()->firstOrFail();
+                // Update HPP produk cabang tujuan sesuai harga beli pada PO
                 if ((float) $detail->cost_price > 0) {
-                    $product->cost_price = $detail->cost_price;
-                    $product->save();
+                    $lockedTargetProduct->cost_price = $detail->cost_price;
+                    $lockedTargetProduct->save();
                 }
 
-                // Tambahkan stok masuk ke inventori utama toko/POS
+                // Tambahkan stok masuk ke inventori cabang pengambil
                 $this->stockService->recordMovement(
-                    product: $product,
+                    product: $lockedTargetProduct,
                     type: 'purchase',
                     qtyIn: $qtyReceived,
                     qtyOut: 0,
                     userId: $userId,
                     refType: PurchaseReceipt::class,
                     refId: $receipt->id,
-                    notes: "Pengambilan Gudang #{$receiptNumber} (PO #{$lockedPurchase->purchase_number})"
+                    notes: "Pengambilan Gudang{$branchLabel} #{$receiptNumber} (PO #{$lockedPurchase->purchase_number})"
                 );
             }
 

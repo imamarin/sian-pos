@@ -15,6 +15,7 @@ use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnDetail;
 use App\Models\SaleReturnExchange;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -163,7 +164,10 @@ class ReturnService
                 ? round($exchangeTotal - $totalRefund, 2)
                 : round(-$totalRefund, 2);
 
+            $returnBranchId = $sale->branch_id ?? BranchContext::operationalBranchId();
+
             $saleReturn = SaleReturn::create([
+                'branch_id' => $returnBranchId,
                 'return_number' => $returnNumber,
                 'sale_id' => $sale->id,
                 'user_id' => $userId,
@@ -418,6 +422,7 @@ class ReturnService
             }
 
             $purchaseReturn = PurchaseReturn::create([
+                'branch_id' => BranchContext::operationalBranchId(),
                 'return_number' => $returnNumber,
                 'purchase_id' => $purchase->id,
                 'supplier_id' => $purchase->supplier_id,

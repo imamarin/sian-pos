@@ -50,6 +50,7 @@ class Permission extends Model
             ['name' => 'Lihat Data Produk & Cetak Barcode', 'slug' => 'products.view', 'group' => 'inventory'],
             ['name' => 'Kelola Produk, Kategori & Satuan', 'slug' => 'products.manage', 'group' => 'inventory'],
             ['name' => 'Manajemen Stok, Kartu Stok & Stok Opname', 'slug' => 'stocks.manage', 'group' => 'inventory'],
+            ['name' => 'Transfer Stok Antar Cabang', 'slug' => 'transfers.manage', 'group' => 'inventory'],
 
             // 3. Pembelian & Supplier (purchase)
             ['name' => 'Kelola Pembelian Supplier (PO) & Data Supplier', 'slug' => 'purchases.manage', 'group' => 'purchase'],
@@ -69,6 +70,7 @@ class Permission extends Model
 
             // 6. Sistem & Pengaturan (settings)
             ['name' => 'Kelola Pengguna & Peran (Role / Hak Akses)', 'slug' => 'users.manage', 'group' => 'settings'],
+            ['name' => 'Kelola Cabang & Akses Lintas Cabang', 'slug' => 'branches.manage', 'group' => 'settings'],
             ['name' => 'Kelola Pengaturan Toko & Alokasi Laba', 'slug' => 'settings.manage', 'group' => 'settings'],
         ];
     }
@@ -81,11 +83,11 @@ class Permission extends Model
         return [
             'admin' => [
                 'pos.access', 'shifts.manage', 'sales.view',
-                'products.view', 'products.manage', 'stocks.manage',
+                'products.view', 'products.manage', 'stocks.manage', 'transfers.manage',
                 'purchases.manage', 'purchases.receive', 'payables.manage',
                 'customers.manage', 'receivables.manage', 'returns.sales', 'returns.purchases',
                 'reports.sales', 'reports.inventory', 'reports.finance',
-                'users.manage', 'settings.manage',
+                'users.manage', 'branches.manage', 'settings.manage',
             ],
             'kasir' => [
                 'pos.access', 'shifts.manage', 'sales.view',
@@ -93,13 +95,14 @@ class Permission extends Model
                 'customers.manage', 'receivables.manage', 'returns.sales',
             ],
             'gudang' => [
-                'products.view', 'products.manage', 'stocks.manage',
+                'products.view', 'products.manage', 'stocks.manage', 'transfers.manage',
                 'purchases.manage', 'purchases.receive', 'payables.manage',
                 'returns.purchases',
                 'reports.inventory',
             ],
             'owner' => [
                 'sales.view', 'products.view',
+                'purchases.manage', 'branches.manage',
                 'reports.sales', 'reports.inventory', 'reports.finance',
             ],
         ];

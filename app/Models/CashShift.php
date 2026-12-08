@@ -10,6 +10,7 @@ class CashShift extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'user_id',
         'opening_cash',
         'closing_cash_system',
@@ -31,6 +32,11 @@ class CashShift extends Model
             'opened_at' => 'datetime',
             'closed_at' => 'datetime',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function user()

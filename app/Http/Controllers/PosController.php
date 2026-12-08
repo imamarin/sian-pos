@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Services\SaleService;
+use App\Support\BranchContext;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,20 +22,22 @@ class PosController extends Controller
     {
         $user = Auth::user();
         $currentShift = $user->currentOpenShift;
+        $branchId = BranchContext::operationalBranchId($user);
+        $branchProfile = BranchContext::storeProfile($branchId);
 
         $customers = Customer::where('status', true)->orderBy('name')->get();
         $categories = Category::where('status', true)->orderBy('name')->get();
 
         // Default store tax percentage
         $defaultTax = (float) Setting::get('tax_percentage', 0);
-        $storeName = Setting::get('store_name', 'Kasir POS');
+        $storeName = $branchProfile['store_name'];
 
-        // Initial products for POS product grid
-        $products = Product::with(['category', 'unit'])
-            ->active()
-            ->orderBy('name')
-            ->limit(24)
-            ->get();
+        // Initial products for POS product grid (scoped to active branch)
+        $productsQuery = Product::with(['category', 'unit'])->active();
+        if ($branchId !== null) {
+            $productsQuery->where('branch_id', $branchId);
+        }
+        $products = $productsQuery->orderBy('name')->limit(24)->get();
 
         return view('pos.index', compact('currentShift', 'customers', 'categories', 'defaultTax', 'storeName', 'products'));
     }
@@ -43,8 +46,12 @@ class PosController extends Controller
     {
         $query = $request->input('q');
         $categoryId = $request->input('category_id');
+        $branchId = BranchContext::operationalBranchId();
 
         $productsQuery = Product::with(['category', 'unit'])->active();
+        if ($branchId !== null) {
+            $productsQuery->where('branch_id', $branchId);
+        }
 
         if ($categoryId) {
             $productsQuery->where('category_id', $categoryId);

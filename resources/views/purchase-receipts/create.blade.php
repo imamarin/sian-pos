@@ -58,12 +58,28 @@
         <div class="card card-custom p-4 mb-4">
             <div class="row g-3">
                 <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold">Cabang Tujuan (Stok Masuk ke Cabang) <span class="text-danger">*</span></label>
+                    @if($canSelectBranch ?? false)
+                        <select name="branch_id" class="form-select" required>
+                            @foreach($branches ?? [] as $br)
+                                <option value="{{ $br->id }}" {{ old('branch_id', $defaultBranchId ?? null) == $br->id ? 'selected' : '' }}>
+                                    {{ $br->code }} - {{ $br->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    @else
+                        @php $lockedBr = ($branches ?? collect())->firstWhere('id', $defaultBranchId ?? null); @endphp
+                        <input type="hidden" name="branch_id" value="{{ $defaultBranchId ?? '' }}">
+                        <input type="text" class="form-control bg-light fw-semibold" value="{{ $lockedBr?->code }} - {{ $lockedBr?->name ?? 'Cabang Aktif' }}" readonly>
+                    @endif
+                </div>
+                <div class="col-12 col-md-4">
                     <label class="form-label small fw-semibold">Tanggal Pengambilan Barang <span class="text-danger">*</span></label>
                     <input type="datetime-local" name="receipt_date" class="form-control" value="{{ old('receipt_date', now()->format('Y-m-d\TH:i')) }}" required>
                 </div>
-                <div class="col-12 col-md-8">
+                <div class="col-12 col-md-4">
                     <label class="form-label small fw-semibold">Catatan Serah Terima / Pengambilan</label>
-                    <input type="text" name="notes" class="form-control" value="{{ old('notes') }}" placeholder="Contoh: Pengambilan tahap 1 untuk etalase toko...">
+                    <input type="text" name="notes" class="form-control" value="{{ old('notes') }}" placeholder="Contoh: Pengambilan tahap 1 cabang...">
                 </div>
             </div>
         </div>

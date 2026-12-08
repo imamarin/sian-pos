@@ -10,6 +10,7 @@ class CashTransaction extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'cash_shift_id',
         'user_id',
         'type',
@@ -27,6 +28,11 @@ class CashTransaction extends Model
             'amount' => 'decimal:2',
             'transaction_date' => 'datetime',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function cashShift()

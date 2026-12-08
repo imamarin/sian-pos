@@ -51,7 +51,6 @@
                         <th>Pelanggan</th>
                         <th>Metode Bayar</th>
                         <th class="text-end">Total Belanja</th>
-                        <th class="text-center">Status</th>
                         <th class="text-center" style="width: 140px;">Aksi</th>
                     </tr>
                 </thead>
@@ -106,22 +105,6 @@
                                 @endif
                             </td>
                             <td class="text-center">
-                                @if($sale->status === 'completed')
-                                    <span class="badge bg-success-subtle text-success">Selesai</span>
-                                    @if($sale->total_returned > 0)
-                                        <div class="mt-1">
-                                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle">
-                                                {{ $sale->net_grand_total <= 0 ? 'Diretur Penuh' : 'Ada Retur' }}
-                                            </span>
-                                        </div>
-                                    @endif
-                                @elseif($sale->status === 'returned')
-                                    <span class="badge bg-warning-subtle text-warning">Ada Retur</span>
-                                @else
-                                    <span class="badge bg-danger-subtle text-danger">{{ $sale->status }}</span>
-                                @endif
-                            </td>
-                            <td class="text-center">
                                 <div class="btn-group btn-group-sm">
                                     <a href="{{ route('sales.show', $sale->id) }}" class="btn btn-light border" title="Lihat Rincian">
                                         <i class="bi bi-eye text-primary"></i>
@@ -137,7 +120,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center py-5 text-muted">
+                            <td colspan="8" class="text-center py-5 text-muted">
                                 Belum ada data transaksi penjualan yang tercatat.
                             </td>
                         </tr>

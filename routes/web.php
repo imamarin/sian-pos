@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\SaleReturnController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockOpnameController;
+use App\Http\Controllers\StockTransferController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
@@ -99,6 +101,18 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:stocks.manage')->group(function () {
         Route::post('/stocks/history/manual', [StockController::class, 'storeManualMovement'])->name('stocks.history.manual');
         Route::resource('stock-opnames', StockOpnameController::class);
+        Route::post('/stock-opname-reasons', [StockOpnameController::class, 'storeReason'])->name('stock-opname-reasons.store');
+        Route::put('/stock-opname-reasons/{stockOpnameReason}', [StockOpnameController::class, 'updateReason'])->name('stock-opname-reasons.update');
+        Route::delete('/stock-opname-reasons/{stockOpnameReason}', [StockOpnameController::class, 'destroyReason'])->name('stock-opname-reasons.destroy');
+    });
+
+    // Transfer Stok Antar Cabang
+    Route::prefix('stock-transfers')->name('stock-transfers.')->middleware('permission:transfers.manage,stocks.manage')->group(function () {
+        Route::get('/', [StockTransferController::class, 'index'])->name('index');
+        Route::get('/create', [StockTransferController::class, 'create'])->name('create');
+        Route::post('/', [StockTransferController::class, 'store'])->name('store');
+        Route::get('/branch-products/{branch}', [StockTransferController::class, 'branchProducts'])->name('branch-products');
+        Route::get('/{stockTransfer}', [StockTransferController::class, 'show'])->name('show');
     });
 
     // Pembelian (PO) & Supplier
@@ -197,7 +211,13 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    // Pengaturan Toko & Manajemen Pengguna / Role
+    // Pengaturan Toko, Cabang & Manajemen Pengguna / Role
+    Route::post('/branches/switch', [BranchController::class, 'switchBranch'])->name('branches.switch');
+
+    Route::middleware('permission:branches.manage')->group(function () {
+        Route::resource('branches', BranchController::class)->except(['create', 'show', 'edit']);
+    });
+
     Route::middleware('permission:settings.manage')->group(function () {
         Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
         Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');

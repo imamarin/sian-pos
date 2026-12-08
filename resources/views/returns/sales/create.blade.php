@@ -72,7 +72,7 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label small fw-semibold">Catatan Dokumen Retur</label>
+                        <label class="form-label small fw-semibold">Keterangan / Catatan Retur</label>
                         <input type="text" name="notes" class="form-control" value="{{ old('notes') }}" placeholder="Contoh: Retur barang rusak / tukar produk...">
                     </div>
                 </div>

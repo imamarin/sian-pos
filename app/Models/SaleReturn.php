@@ -10,6 +10,7 @@ class SaleReturn extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'return_number',
         'sale_id',
         'user_id',
@@ -30,6 +31,11 @@ class SaleReturn extends Model
             'exchange_total' => 'decimal:2',
             'exchange_balance' => 'decimal:2',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function sale()

@@ -12,6 +12,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use App\Services\ExcelExportService;
 use App\Services\ReportService;
+use App\Support\BranchContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -60,12 +61,7 @@ class ReportController extends Controller
 
         $reportData = $this->reportService->getSalesReport($start, $end, $userId, $customerId);
 
-        $settings = [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Toko'),
-            'store_phone' => Setting::get('store_phone', '-'),
-            'store_email' => Setting::get('store_email', '-'),
-        ];
+        $settings = $this->getStoreSettings();
 
         $pdf = Pdf::loadView('reports.sales_pdf', [
             'sales' => $reportData['sales'],
@@ -117,12 +113,7 @@ class ReportController extends Controller
         $totalPurchases = $purchases->sum('grand_total');
         $totalPaid = $purchases->sum('paid_amount');
 
-        $settings = [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Toko'),
-            'store_phone' => Setting::get('store_phone', '-'),
-            'store_email' => Setting::get('store_email', '-'),
-        ];
+        $settings = $this->getStoreSettings();
 
         $pdf = Pdf::loadView('reports.purchases_pdf', [
             'purchases' => $purchases,
@@ -167,12 +158,7 @@ class ReportController extends Controller
         $allocationData = $this->reportService->getProfitAllocationReport($start, $end);
         $bestSellers = $this->reportService->getBestSellers($start, $end, 10);
 
-        $settings = [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Toko'),
-            'store_phone' => Setting::get('store_phone', '-'),
-            'store_email' => Setting::get('store_email', '-'),
-        ];
+        $settings = $this->getStoreSettings();
 
         $pdf = Pdf::loadView('reports.profit_loss_pdf', [
             'profitLoss' => $profitLoss,
@@ -191,7 +177,8 @@ class ReportController extends Controller
 
     public function stock(Request $request)
     {
-        $query = Product::with(['category', 'unit'])->orderBy('name');
+        $query = Product::with(['category', 'unit', 'branch'])->orderBy('name');
+        BranchContext::applyScope($query);
 
         if ($request->filled('category_id')) {
             $query->where('category_id', (int) $request->input('category_id'));
@@ -214,7 +201,8 @@ class ReportController extends Controller
 
     public function exportStockPdf(Request $request)
     {
-        $query = Product::with(['category', 'unit'])->orderBy('name');
+        $query = Product::with(['category', 'unit', 'branch'])->orderBy('name');
+        BranchContext::applyScope($query);
 
         if ($request->filled('category_id')) {
             $query->where('category_id', (int) $request->input('category_id'));
@@ -659,12 +647,7 @@ class ReportController extends Controller
 
     private function getStoreSettings(): array
     {
-        return [
-            'store_name' => Setting::get('store_name', 'Kasir POS'),
-            'store_address' => Setting::get('store_address', 'Jl. Contoh Toko'),
-            'store_phone' => Setting::get('store_phone', '-'),
-            'store_email' => Setting::get('store_email', '-'),
-        ];
+        return BranchContext::storeProfile();
     }
 
     /**
@@ -1066,7 +1049,8 @@ class ReportController extends Controller
      */
     public function exportStockExcel(Request $request)
     {
-        $query = Product::with(['category', 'unit'])->orderBy('name');
+        $query = Product::with(['category', 'unit', 'branch'])->orderBy('name');
+        BranchContext::applyScope($query);
 
         if ($request->filled('category_id')) {
             $query->where('category_id', (int) $request->input('category_id'));

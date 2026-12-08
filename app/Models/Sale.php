@@ -10,6 +10,7 @@ class Sale extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'invoice_number',
         'user_id',
         'customer_id',
@@ -56,6 +57,11 @@ class Sale extends Model
     public function getProductNetSalesAttribute(): float
     {
         return max(0, (float) $this->subtotal - (float) $this->discount_amount);
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function user()

@@ -11,6 +11,8 @@ use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\SalePayment;
 use App\Models\Setting;
+use App\Models\User;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -229,8 +231,15 @@ class SaleService
                 $changeAmount = $paymentMethod === 'cash' ? max(0, $paidAmount - $grandTotal) : 0;
             }
 
+            // Tentukan cabang transaksi (dari produk pertama / shift aktif / cabang operasional user)
+            $saleBranchId = $data['branch_id']
+                ?? $itemsToProcess[0]['product']->branch_id
+                ?? $currentShift?->branch_id
+                ?? BranchContext::operationalBranchId(User::find($userId));
+
             // Create Sale Header
             $sale = Sale::create([
+                'branch_id' => $saleBranchId,
                 'invoice_number' => $invoiceNumber,
                 'user_id' => $userId,
                 'customer_id' => $customerId,
@@ -304,7 +313,8 @@ class SaleService
                         amount: $netCashFromSplit,
                         refType: Sale::class,
                         refId: $sale->id,
-                        description: "Penjualan POS Split (Porsi Tunai) #{$invoiceNumber}"
+                        description: "Penjualan POS Split (Porsi Tunai) #{$invoiceNumber}",
+                        branchId: $saleBranchId
                     );
                 }
             } elseif ($paymentMethod === 'cash') {
@@ -317,7 +327,8 @@ class SaleService
                     amount: $netCashReceived,
                     refType: Sale::class,
                     refId: $sale->id,
-                    description: "Penjualan POS Tunai #{$invoiceNumber}"
+                    description: "Penjualan POS Tunai #{$invoiceNumber}",
+                    branchId: $saleBranchId
                 );
             } elseif ($paymentMethod === 'debt' && $paidAmount > 0) {
                 $dpAmount = min($paidAmount, $grandTotal);
@@ -333,6 +344,7 @@ class SaleService
                 }
 
                 $dpPayment = ReceivablePayment::create([
+                    'branch_id' => $saleBranchId,
                     'payment_number' => $pmtNumber,
                     'customer_id' => $customerId,
                     'user_id' => $userId,
@@ -359,7 +371,8 @@ class SaleService
                         amount: $dpAmount,
                         refType: Sale::class,
                         refId: $sale->id,
-                        description: "DP Tunai Penjualan Tempo #{$invoiceNumber}"
+                        description: "DP Tunai Penjualan Tempo #{$invoiceNumber}",
+                        branchId: $saleBranchId
                     );
                 }
             }
@@ -378,7 +391,8 @@ class SaleService
                     amount: $shippingCost,
                     refType: Sale::class,
                     refId: $sale->id,
-                    description: "Bayar Ongkir/Kurir dari Laci Kasir (Nota #{$invoiceNumber})"
+                    description: "Bayar Ongkir/Kurir dari Laci Kasir (Nota #{$invoiceNumber})",
+                    branchId: $saleBranchId
                 );
             }
 

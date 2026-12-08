@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\BranchContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreProductRequest extends FormRequest
 {
@@ -51,11 +53,13 @@ class StoreProductRequest extends FormRequest
 
     public function rules(): array
     {
+        $branchId = BranchContext::operationalBranchId();
+
         return [
             'category_id' => ['required', 'exists:categories,id'],
             'unit_id' => ['required', 'exists:units,id'],
-            'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
-            'barcode' => ['nullable', 'string', 'max:100', 'unique:products,barcode'],
+            'sku' => ['required', 'string', 'max:100', Rule::unique('products', 'sku')->where(fn ($q) => $q->where('branch_id', $branchId))],
+            'barcode' => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->where(fn ($q) => $q->where('branch_id', $branchId))],
             'name' => ['required', 'string', 'max:255'],
             'cost_price' => ['required', 'numeric', 'min:0'],
             'selling_price' => ['required', 'numeric', 'min:0'],

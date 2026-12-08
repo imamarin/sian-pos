@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Branch;
 use App\Models\CashTransaction;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -11,6 +12,8 @@ use App\Models\SaleDetail;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnDetail;
+use App\Models\StockTransfer;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -62,9 +65,10 @@ class ReportService
         $userId = !empty($userId) ? (int) $userId : null;
         $customerId = !empty($customerId) ? (int) $customerId : null;
 
-        $query = Sale::with(['user', 'customer', 'details', 'returns', 'payments'])
+        $query = Sale::with(['user', 'customer', 'branch', 'details', 'returns', 'payments'])
             ->whereBetween('transaction_date', [$start, $end])
             ->where('status', 'completed');
+        BranchContext::applyScope($query, 'branch_id');
 
         if ($userId) {
             $query->where('user_id', $userId);
@@ -106,10 +110,11 @@ class ReportService
      */
     public function getProfitLossReport(Carbon $start, Carbon $end): array
     {
-        $sales = Sale::with(['details', 'returns.details', 'returns.exchanges'])
+        $salesQuery = Sale::with(['details', 'returns.details', 'returns.exchanges'])
             ->whereBetween('transaction_date', [$start, $end])
-            ->where('status', 'completed')
-            ->get();
+            ->where('status', 'completed');
+        BranchContext::applyScope($salesQuery, 'branch_id');
+        $sales = $salesQuery->get();
 
         $totalSubtotal = (float) $sales->sum('subtotal');
         $totalDiscounts = (float) $sales->sum('discount_amount');
@@ -154,10 +159,11 @@ class ReportService
         $productGrossProfit = $totalProductRevenue - $totalCogs;
 
         // Operating Expenses (Cash out transactions categorized as expense/other)
-        $expenses = (float) CashTransaction::whereBetween('transaction_date', [$start, $end])
+        $expensesQuery = CashTransaction::whereBetween('transaction_date', [$start, $end])
             ->where('type', 'out')
-            ->whereIn('category', ['expense', 'other'])
-            ->sum('amount');
+            ->whereIn('category', ['expense', 'other']);
+        BranchContext::applyScope($expensesQuery, 'branch_id');
+        $expenses = (float) $expensesQuery->sum('amount');
 
         // Stock Shrinkage / Loss (Penyusutan & Kerugian Stok dari Opname / Penyesuaian Keluar)
         $shrinkageReport = $this->getStockShrinkageReport($start, $end);
@@ -209,6 +215,7 @@ class ReportService
             ->whereHas('sale', function ($query) use ($start, $end) {
                 $query->whereBetween('transaction_date', [$start, $end])
                       ->where('status', 'completed');
+                BranchContext::applyScope($query, 'branch_id');
             })
             ->groupBy('product_id', 'product_name')
             ->get();
@@ -237,13 +244,14 @@ class ReportService
      */
     private function getReturnedProductStatsMap(Carbon $start, Carbon $end): array
     {
-        $salesWithReturns = Sale::with(['details', 'returns.details'])
+        $salesWithReturnsQuery = Sale::with(['details', 'returns.details'])
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$start, $end])
             ->whereHas('returns', function ($q) {
                 $q->where('refund_method', '!=', 'none');
-            })
-            ->get();
+            });
+        BranchContext::applyScope($salesWithReturnsQuery, 'branch_id');
+        $salesWithReturns = $salesWithReturnsQuery->get();
 
         $map = [];
         foreach ($salesWithReturns as $sale) {
@@ -278,10 +286,15 @@ class ReportService
      */
     public function getStockShrinkageReport(Carbon $start, Carbon $end, ?int $categoryId = null, ?string $reason = null): array
     {
-        $query = \App\Models\StockMovement::with(['product.category', 'product.unit', 'user'])
+        $query = \App\Models\StockMovement::with(['product.category', 'product.unit', 'user', 'branch'])
             ->whereIn('type', ['adjustment', 'opname', 'damaged_return'])
             ->where('qty_out', '>', 0)
+            ->where(function ($q) {
+                $q->whereNull('reference_type')
+                  ->orWhere('reference_type', '!=', StockTransfer::class);
+            })
             ->whereBetween('created_at', [$start, $end]);
+        BranchContext::applyScope($query, 'branch_id');
 
         if ($categoryId) {
             $query->whereHas('product', function ($q) use ($categoryId) {
@@ -336,6 +349,7 @@ class ReportService
             ->leftJoin('products', 'products.id', '=', 'sale_details.product_id')
             ->where('sales.status', 'completed')
             ->whereBetween('sales.transaction_date', [$start, $end]);
+        BranchContext::applyScope($query, 'sales.branch_id');
 
         if ($categoryId) {
             $query->where('products.category_id', $categoryId);
@@ -424,7 +438,7 @@ class ReportService
      */
     public function getSalesByTurnoverReport(Carbon $start, Carbon $end): array
     {
-        $salesByDate = Sale::select(
+        $salesByDateQuery = Sale::select(
                 DB::raw('DATE(transaction_date) as date'),
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
@@ -434,20 +448,24 @@ class ReportService
                 DB::raw('SUM(grand_total) as total_grand_total')
             )
             ->where('status', 'completed')
-            ->whereBetween('transaction_date', [$start, $end])
+            ->whereBetween('transaction_date', [$start, $end]);
+        BranchContext::applyScope($salesByDateQuery, 'branch_id');
+        $salesByDate = $salesByDateQuery
             ->groupBy(DB::raw('DATE(transaction_date)'))
             ->orderBy('date', 'desc')
             ->get();
 
         // Hitung retur penjualan per tanggal transaksi nota asal
-        $returnsByDate = SaleReturn::select(
+        $returnsByDateQuery = SaleReturn::select(
                 DB::raw('DATE(sales.transaction_date) as date'),
                 DB::raw('SUM(sale_returns.total_refund) as total_returns')
             )
             ->join('sales', 'sales.id', '=', 'sale_returns.sale_id')
             ->where('sales.status', 'completed')
             ->where('sale_returns.refund_method', '!=', 'none')
-            ->whereBetween('sales.transaction_date', [$start, $end])
+            ->whereBetween('sales.transaction_date', [$start, $end]);
+        BranchContext::applyScope($returnsByDateQuery, 'sales.branch_id');
+        $returnsByDate = $returnsByDateQuery
             ->groupBy(DB::raw('DATE(sales.transaction_date)'))
             ->pluck('total_returns', 'date');
 
@@ -502,6 +520,7 @@ class ReportService
             )
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$start, $end]);
+        BranchContext::applyScope($query, 'branch_id');
 
         if ($customerId !== null && $customerId !== '') {
             if ($customerId === 'umum' || $customerId === 'non-member') {
@@ -533,14 +552,16 @@ class ReportService
         $customerSales = $query->get();
 
         // Hitung retur per customer untuk nota pada periode ini
-        $returnsByCustomerRows = SaleReturn::select(
+        $returnsByCustomerQuery = SaleReturn::select(
                 'sales.customer_id',
                 DB::raw('SUM(sale_returns.total_refund) as total_returns')
             )
             ->join('sales', 'sales.id', '=', 'sale_returns.sale_id')
             ->where('sales.status', 'completed')
             ->where('sale_returns.refund_method', '!=', 'none')
-            ->whereBetween('sales.transaction_date', [$start, $end])
+            ->whereBetween('sales.transaction_date', [$start, $end]);
+        BranchContext::applyScope($returnsByCustomerQuery, 'sales.branch_id');
+        $returnsByCustomerRows = $returnsByCustomerQuery
             ->groupBy('sales.customer_id')
             ->get();
 
@@ -614,19 +635,21 @@ class ReportService
     public function getCashAndBankFinanceReport(Carbon $start, Carbon $end): array
     {
         // 1. Sales grouped by payment method (excluding split, which is broken down via SalePayment)
-        $salesByMethod = Sale::select(
+        $salesByMethodQuery = Sale::select(
                 'payment_method',
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(grand_total) as total_amount')
             )
             ->where('status', 'completed')
             ->where('payment_method', '!=', 'split')
-            ->whereBetween('transaction_date', [$start, $end])
+            ->whereBetween('transaction_date', [$start, $end]);
+        BranchContext::applyScope($salesByMethodQuery, 'branch_id');
+        $salesByMethod = $salesByMethodQuery
             ->groupBy('payment_method')
             ->get()
             ->keyBy('payment_method');
 
-        $splitPaymentsByMethod = SalePayment::select(
+        $splitPaymentsQuery = SalePayment::select(
                 'sale_payments.payment_method',
                 DB::raw('COUNT(DISTINCT sale_payments.sale_id) as total_transactions'),
                 DB::raw('SUM(sale_payments.amount) as total_amount')
@@ -634,7 +657,9 @@ class ReportService
             ->join('sales', 'sales.id', '=', 'sale_payments.sale_id')
             ->where('sales.status', 'completed')
             ->where('sales.payment_method', 'split')
-            ->whereBetween('sales.transaction_date', [$start, $end])
+            ->whereBetween('sales.transaction_date', [$start, $end]);
+        BranchContext::applyScope($splitPaymentsQuery, 'sales.branch_id');
+        $splitPaymentsByMethod = $splitPaymentsQuery
             ->groupBy('sale_payments.payment_method')
             ->get();
 
@@ -663,24 +688,29 @@ class ReportService
         $totalSales = $cashSales + $totalNonCashSales;
 
         // 2. Cash Drawer in/out transactions
-        $cashIn = (float) CashTransaction::whereBetween('transaction_date', [$start, $end])
-            ->where('type', 'in')
-            ->sum('amount');
+        $cashInQuery = CashTransaction::whereBetween('transaction_date', [$start, $end])
+            ->where('type', 'in');
+        BranchContext::applyScope($cashInQuery, 'branch_id');
+        $cashIn = (float) $cashInQuery->sum('amount');
 
-        $cashOut = (float) CashTransaction::whereBetween('transaction_date', [$start, $end])
-            ->where('type', 'out')
-            ->sum('amount');
+        $cashOutQuery = CashTransaction::whereBetween('transaction_date', [$start, $end])
+            ->where('type', 'out');
+        BranchContext::applyScope($cashOutQuery, 'branch_id');
+        $cashOut = (float) $cashOutQuery->sum('amount');
 
         // 3. Cash returns refunds
-        $cashRefunds = (float) SaleReturn::whereBetween('created_at', [$start, $end])
-            ->where('refund_method', 'cash')
-            ->sum('total_refund');
+        $cashRefundsQuery = SaleReturn::whereBetween('created_at', [$start, $end])
+            ->where('refund_method', 'cash');
+        BranchContext::applyScope($cashRefundsQuery, 'branch_id');
+        $cashRefunds = (float) $cashRefundsQuery->sum('total_refund');
 
         $netCashDrawer = $cashSales + $cashIn - $cashOut - $cashRefunds;
 
         // 4. Cash Transactions log list
-        $cashLogs = CashTransaction::with('user')
-            ->whereBetween('transaction_date', [$start, $end])
+        $cashLogsQuery = CashTransaction::with('user')
+            ->whereBetween('transaction_date', [$start, $end]);
+        BranchContext::applyScope($cashLogsQuery, 'branch_id');
+        $cashLogs = $cashLogsQuery
             ->latest('transaction_date')
             ->get();
 
@@ -718,6 +748,7 @@ class ReportService
             )
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$start, $end]);
+        BranchContext::applyScope($query, 'branch_id');
 
         if ($userId) {
             $query->where('user_id', $userId);
@@ -729,14 +760,16 @@ class ReportService
         $cashierSales = $query->get();
 
         // Hitung retur per kasir untuk nota pada periode ini
-        $returnsByCashier = SaleReturn::select(
+        $returnsByCashierQuery = SaleReturn::select(
                 'sales.user_id',
                 DB::raw('SUM(sale_returns.total_refund) as total_returns')
             )
             ->join('sales', 'sales.id', '=', 'sale_returns.sale_id')
             ->where('sales.status', 'completed')
             ->where('sale_returns.refund_method', '!=', 'none')
-            ->whereBetween('sales.transaction_date', [$start, $end])
+            ->whereBetween('sales.transaction_date', [$start, $end]);
+        BranchContext::applyScope($returnsByCashierQuery, 'sales.branch_id');
+        $returnsByCashier = $returnsByCashierQuery
             ->groupBy('sales.user_id')
             ->pluck('total_returns', 'user_id');
 
@@ -791,14 +824,15 @@ class ReportService
      */
     public function getIncomeReport(Carbon $start, Carbon $end): array
     {
-        $sales = Sale::with(['details', 'returns.details', 'returns.exchanges', 'paymentAllocations.receivablePayment', 'payments'])
+        $salesQuery = Sale::with(['details', 'returns.details', 'returns.exchanges', 'paymentAllocations.receivablePayment', 'payments'])
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$start, $end])
-            ->orderBy('transaction_date', 'asc')
-            ->get();
+            ->orderBy('transaction_date', 'asc');
+        BranchContext::applyScope($salesQuery, 'branch_id');
+        $sales = $salesQuery->get();
 
         // Subsequent receivable payments (cicilan/pelunasan uang riil di luar DP awal & di luar potongan retur)
-        $subsequentPayments = ReceivablePayment::query()
+        $subsequentPaymentsQuery = ReceivablePayment::query()
             ->whereBetween('payment_date', [$start, $end])
             ->where('payment_method', '!=', 'return')
             ->where(function ($q) {
@@ -808,8 +842,9 @@ class ReportService
                          ->where('notes', 'not like', 'Potongan Retur%');
                   });
             })
-            ->orderBy('payment_date', 'asc')
-            ->get();
+            ->orderBy('payment_date', 'asc');
+        BranchContext::applyScope($subsequentPaymentsQuery, 'branch_id');
+        $subsequentPayments = $subsequentPaymentsQuery->get();
 
         $dailyMap = [];
 
@@ -1115,6 +1150,108 @@ class ReportService
                 'total_credit' => $totalCredit,
                 'remaining_balance' => $remainingBalance,
             ],
+        ];
+    }
+
+    /**
+     * Ringkasan perbandingan performa lintas cabang (untuk Dashboard & Laporan Konsolidasi).
+     */
+    public function getBranchComparisonSummary(Carbon $start, Carbon $end): array
+    {
+        $branches = Branch::where('status', true)
+            ->orderByDesc('is_headquarters')
+            ->orderBy('name')
+            ->get();
+
+        $rows = collect();
+        $totals = [
+            'transactions' => 0,
+            'net_sales' => 0.0,
+            'cogs' => 0.0,
+            'gross_profit' => 0.0,
+            'products_count' => 0,
+            'low_stock_count' => 0,
+            'inventory_value' => 0.0,
+        ];
+
+        foreach ($branches as $branch) {
+            $sales = Sale::with(['details', 'returns.details', 'returns.exchanges'])
+                ->where('branch_id', $branch->id)
+                ->where('status', 'completed')
+                ->whereBetween('transaction_date', [$start, $end])
+                ->get();
+
+            $subtotal = (float) $sales->sum('subtotal');
+            $discounts = (float) $sales->sum('discount_amount');
+            $grossGrandTotal = (float) $sales->sum('grand_total');
+            $returns = 0.0;
+            $grossCogs = 0.0;
+            $returnedCogs = 0.0;
+
+            foreach ($sales as $sale) {
+                foreach ($sale->details as $d) {
+                    $grossCogs += ((float) $d->cost_price * (float) $d->qty);
+                }
+                foreach ($sale->returns as $ret) {
+                    if ($ret->is_exchange && $ret->exchanges->isEmpty() && (float) $ret->exchange_total <= 0) {
+                        continue;
+                    }
+                    $returns += $ret->net_returned_amount;
+                    foreach ($ret->details as $rd) {
+                        $orig = $sale->details->firstWhere('product_id', $rd->product_id);
+                        $unitCost = (float) ($rd->cost_price > 0 ? $rd->cost_price : ($orig?->cost_price ?? 0));
+                        $returnedCogs += ($unitCost * (float) $rd->qty);
+                    }
+                    foreach ($ret->exchanges as $ex) {
+                        $returnedCogs -= ((float) $ex->cost_price * (float) $ex->qty);
+                    }
+                }
+            }
+
+            $netProductRevenue = max(0.0, $subtotal - $discounts - $returns);
+            $netGrandTotal = max(0.0, $grossGrandTotal - $returns);
+            $netCogs = max(0.0, $grossCogs - $returnedCogs);
+
+            $expenses = (float) CashTransaction::where('branch_id', $branch->id)
+                ->whereBetween('transaction_date', [$start, $end])
+                ->where('type', 'out')
+                ->whereIn('category', ['expense', 'other'])
+                ->sum('amount');
+
+            $grossProfit = $netProductRevenue - $netCogs - $expenses;
+
+            $products = Product::where('branch_id', $branch->id)->get(['stock', 'min_stock', 'cost_price']);
+            $productsCount = $products->count();
+            $lowStockCount = $products->filter(fn ($p) => (float) $p->stock <= (float) $p->min_stock)->count();
+            $inventoryValue = (float) $products->sum(fn ($p) => (float) $p->stock * (float) $p->cost_price);
+
+            $txCount = $sales->count();
+
+            $rows->push((object) [
+                'branch' => $branch,
+                'transactions' => $txCount,
+                'net_sales' => $netGrandTotal,
+                'product_revenue' => $netProductRevenue,
+                'cogs' => $netCogs,
+                'expenses' => $expenses,
+                'gross_profit' => $grossProfit,
+                'products_count' => $productsCount,
+                'low_stock_count' => $lowStockCount,
+                'inventory_value' => $inventoryValue,
+            ]);
+
+            $totals['transactions'] += $txCount;
+            $totals['net_sales'] += $netGrandTotal;
+            $totals['cogs'] += $netCogs;
+            $totals['gross_profit'] += $grossProfit;
+            $totals['products_count'] += $productsCount;
+            $totals['low_stock_count'] += $lowStockCount;
+            $totals['inventory_value'] += $inventoryValue;
+        }
+
+        return [
+            'branches' => $rows,
+            'totals' => $totals,
         ];
     }
 }

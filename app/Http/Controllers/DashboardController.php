@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\Supplier;
 use App\Services\ReportService;
+use App\Support\BranchContext;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -28,11 +30,12 @@ class DashboardController extends Controller
         // Period Sales Metrics
         $salesQuery = Sale::whereBetween('transaction_date', [$startDate, $endDate])
             ->where('status', 'completed');
+        BranchContext::applyScope($salesQuery);
 
         $totalSalesAmount = (float) $salesQuery->sum('grand_total');
         $totalSalesCount  = (int) $salesQuery->count();
 
-        // Period Purchases Metrics
+        // Period Purchases Metrics (Pembelian terpusat oleh Owner)
         $purchasesQuery = Purchase::whereBetween('purchase_date', [$startDate, $endDate]);
         $totalPurchasesAmount = (float) $purchasesQuery->sum('grand_total');
         $totalPurchasesCount  = (int) $purchasesQuery->count();
@@ -41,8 +44,14 @@ class DashboardController extends Controller
         $profitLoss = $this->reportService->getProfitLossReport($startDate, $endDate);
 
         // Overall Master counts
-        $totalProducts = Product::count();
-        $lowStockCount = Product::lowStock()->count();
+        $productCountQuery = Product::query();
+        BranchContext::applyScope($productCountQuery);
+        $totalProducts = $productCountQuery->count();
+
+        $lowStockCountQuery = Product::lowStock();
+        BranchContext::applyScope($lowStockCountQuery);
+        $lowStockCount = $lowStockCountQuery->count();
+
         $totalCustomers = Customer::count();
         $totalSuppliers = Supplier::count();
 
@@ -56,9 +65,10 @@ class DashboardController extends Controller
             $dayStr = $day->translatedFormat('d M');
             $chartDates[] = $dayStr;
 
-            $chartSales[] = (float) Sale::whereDate('transaction_date', $day)
-                ->where('status', 'completed')
-                ->sum('grand_total');
+            $daySalesQuery = Sale::whereDate('transaction_date', $day)
+                ->where('status', 'completed');
+            BranchContext::applyScope($daySalesQuery);
+            $chartSales[] = (float) $daySalesQuery->sum('grand_total');
 
             $chartPurchases[] = (float) Purchase::whereDate('purchase_date', $day)
                 ->sum('grand_total');
@@ -68,17 +78,28 @@ class DashboardController extends Controller
         $bestSellers = $this->reportService->getBestSellers($startDate, $endDate, 5);
 
         // Recent 10 Transactions
-        $recentSales = Sale::with(['user', 'customer'])
+        $recentSalesQuery = Sale::with(['user', 'customer', 'branch'])
             ->latest('transaction_date')
-            ->limit(10)
-            ->get();
+            ->limit(10);
+        BranchContext::applyScope($recentSalesQuery);
+        $recentSales = $recentSalesQuery->get();
 
         // Low stock products alert list
-        $lowStockProducts = Product::with(['category', 'unit'])
+        $lowStockQuery = Product::with(['category', 'unit', 'branch'])
             ->lowStock()
             ->orderBy('stock', 'asc')
-            ->limit(8)
-            ->get();
+            ->limit(8);
+        BranchContext::applyScope($lowStockQuery);
+        $lowStockProducts = $lowStockQuery->get();
+
+        $activeBranch = BranchContext::currentBranch();
+        $isAllBranchesMode = BranchContext::isAllBranchesMode();
+        $canSwitchBranch = BranchContext::canSwitchBranch();
+        $branchComparison = null;
+
+        if ($canSwitchBranch && ($isAllBranchesMode || Branch::where('status', true)->count() > 1)) {
+            $branchComparison = $this->reportService->getBranchComparisonSummary($startDate, $endDate);
+        }
 
         return view('dashboard.index', compact(
             'period',
@@ -98,7 +119,11 @@ class DashboardController extends Controller
             'chartPurchases',
             'bestSellers',
             'recentSales',
-            'lowStockProducts'
+            'lowStockProducts',
+            'activeBranch',
+            'isAllBranchesMode',
+            'canSwitchBranch',
+            'branchComparison'
         ));
     }
 }

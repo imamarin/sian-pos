@@ -10,6 +10,7 @@ class StockOpname extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'opname_number',
         'user_id',
         'opname_date',
@@ -22,6 +23,11 @@ class StockOpname extends Model
         return [
             'opname_date' => 'datetime',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function user()

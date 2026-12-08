@@ -10,6 +10,7 @@ class PurchaseReceipt extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'receipt_number',
         'purchase_id',
         'user_id',
@@ -22,6 +23,11 @@ class PurchaseReceipt extends Model
         return [
             'receipt_date' => 'datetime',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function purchase()

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -10,7 +11,9 @@ class CategoryController extends Controller
 {
     public function index()
     {
-        $categories = Category::withCount('products')->latest()->paginate(10);
+        $categories = Category::withCount(['products' => function ($query) {
+            BranchContext::applyScope($query);
+        }])->latest()->paginate(10);
         return view('categories.index', compact('categories'));
     }
 

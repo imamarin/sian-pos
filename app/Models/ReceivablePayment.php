@@ -10,6 +10,7 @@ class ReceivablePayment extends Model
     use HasFactory;
 
     protected $fillable = [
+        'branch_id',
         'payment_number',
         'customer_id',
         'user_id',
@@ -26,6 +27,11 @@ class ReceivablePayment extends Model
             'payment_date' => 'datetime',
             'total_paid' => 'decimal:2',
         ];
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function customer()

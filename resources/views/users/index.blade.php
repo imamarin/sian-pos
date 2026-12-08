@@ -23,6 +23,7 @@
                         <th>Nama Pengguna</th>
                         <th>Username</th>
                         <th>Email / Telepon</th>
+                        <th class="text-center">Penempatan Cabang</th>
                         <th class="text-center">Peran (Role)</th>
                         <th class="text-center">Status</th>
                         <th class="text-center" style="width: 120px;">Aksi</th>
@@ -42,6 +43,17 @@
                             <td>
                                 <div>{{ $u->email ?? '-' }}</div>
                                 <small class="text-muted">{{ $u->phone }}</small>
+                            </td>
+                            <td class="text-center">
+                                @if($u->branch)
+                                    <span class="badge bg-info-subtle text-info border border-info-subtle px-2 py-1">
+                                        <i class="bi bi-shop me-1"></i>{{ $u->branch->name }}
+                                    </span>
+                                @else
+                                    <span class="badge bg-dark text-white px-2 py-1">
+                                        <i class="bi bi-globe me-1"></i>Semua Cabang (Pusat)
+                                    </span>
+                                @endif
                             </td>
                             <td class="text-center">
                                 @switch($u->role?->slug)
@@ -109,6 +121,15 @@
                                                         <select name="role_id" class="form-select" required>
                                                             @foreach($roles as $r)
                                                                 <option value="{{ $r->id }}" {{ $u->role_id == $r->id ? 'selected' : '' }}>{{ $r->name }}</option>
+                                                            @endforeach
+                                                        </select>
+                                                    </div>
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Penempatan Cabang</label>
+                                                        <select name="branch_id" class="form-select">
+                                                            <option value="" {{ is_null($u->branch_id) ? 'selected' : '' }}>Semua Cabang / Pusat (Lintas Cabang)</option>
+                                                            @foreach($branches ?? [] as $br)
+                                                                <option value="{{ $br->id }}" {{ $u->branch_id == $br->id ? 'selected' : '' }}>{{ $br->code }} - {{ $br->name }}</option>
                                                             @endforeach
                                                         </select>
                                                     </div>
@@ -180,6 +201,16 @@
                                 <option value="{{ $r->id }}">{{ $r->name }} - {{ $r->description }}</option>
                             @endforeach
                         </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Penempatan Cabang</label>
+                        <select name="branch_id" class="form-select">
+                            <option value="">Semua Cabang / Pusat (Khusus Owner / Super Admin)</option>
+                            @foreach($branches ?? [] as $br)
+                                <option value="{{ $br->id }}">{{ $br->code }} - {{ $br->name }}</option>
+                            @endforeach
+                        </select>
+                        <small class="text-muted" style="font-size: 0.72rem;">Pilih cabang spesifik untuk Kasir, Gudang, atau Admin Cabang agar data cabangnya terisolasi.</small>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">

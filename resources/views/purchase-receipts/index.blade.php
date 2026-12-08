@@ -268,7 +268,7 @@
                             <th>No. Pengambilan</th>
                             <th>Tanggal Pengambilan</th>
                             <th>Referensi PO & Supplier</th>
-                            <th>Petugas Gudang</th>
+                            <th>Cabang & Petugas Gudang</th>
                             <th class="text-center">Jumlah Masuk Stok</th>
                             <th>Catatan</th>
                             <th class="text-center" style="width: 110px;">Bukti</th>
@@ -290,7 +290,10 @@
                                     </a>
                                     <div class="small text-muted">{{ $rec->purchase?->supplier?->name ?? '-' }}</div>
                                 </td>
-                                <td>{{ $rec->user?->name ?? 'Gudang' }}</td>
+                                <td>
+                                    <div class="fw-semibold text-dark">{{ $rec->branch?->name ?? 'Pusat' }}</div>
+                                    <small class="text-muted">{{ $rec->user?->name ?? 'Gudang' }}</small>
+                                </td>
                                 <td class="text-center">
                                     <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-1 rounded-pill">
                                         +{{ number_format($rec->total_qty_received, 0, ',', '.') }} Unit ({{ $rec->details->count() }} Item)

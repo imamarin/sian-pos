@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\BranchContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateProductRequest extends FormRequest
 {
@@ -51,13 +53,15 @@ class UpdateProductRequest extends FormRequest
 
     public function rules(): array
     {
-        $productId = $this->route('product')->id;
+        $product = $this->route('product');
+        $productId = $product->id;
+        $branchId = $product->branch_id ?? BranchContext::operationalBranchId();
 
         return [
             'category_id' => ['required', 'exists:categories,id'],
             'unit_id' => ['required', 'exists:units,id'],
-            'sku' => ['required', 'string', 'max:100', 'unique:products,sku,' . $productId],
-            'barcode' => ['nullable', 'string', 'max:100', 'unique:products,barcode,' . $productId],
+            'sku' => ['required', 'string', 'max:100', Rule::unique('products', 'sku')->where(fn ($q) => $q->where('branch_id', $branchId))->ignore($productId)],
+            'barcode' => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->where(fn ($q) => $q->where('branch_id', $branchId))->ignore($productId)],
             'name' => ['required', 'string', 'max:255'],
             'cost_price' => ['required', 'numeric', 'min:0'],
             'selling_price' => ['required', 'numeric', 'min:0'],

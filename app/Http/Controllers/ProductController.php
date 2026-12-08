@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Models\Unit;
 use App\Services\BarcodeService;
 use App\Services\StockService;
+use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -22,7 +23,8 @@ class ProductController extends Controller
 
     public function index(Request $request)
     {
-        $query = Product::with(['category', 'unit'])->latest();
+        $query = Product::with(['category', 'unit', 'branch'])->latest();
+        BranchContext::applyScope($query);
 
         // Search by name, SKU, or barcode
         if ($search = $request->input('search')) {
@@ -82,6 +84,7 @@ class ProductController extends Controller
             $data['image'] = $request->file('image')->store('products', 'public');
         }
 
+        $data['branch_id'] = BranchContext::operationalBranchId();
         $data['status'] = $request->boolean('status', true);
         $data['discount_type'] = $data['discount_type'] ?? 'fixed';
         $data['discount_value'] = (float) ($data['discount_value'] ?? 0);
@@ -150,7 +153,9 @@ class ProductController extends Controller
 
     public function exportExcel()
     {
-        $products = Product::with(['category', 'unit'])->orderBy('name')->get();
+        $query = Product::with(['category', 'unit', 'branch'])->orderBy('name');
+        BranchContext::applyScope($query);
+        $products = $query->get();
 
         $filename = "daftar-produk-" . date('Ymd-His') . ".csv";
         $headers = [
@@ -161,7 +166,7 @@ class ProductController extends Controller
             "Expires"             => "0"
         ];
 
-        $columns = ['ID', 'SKU', 'Barcode', 'Nama Produk', 'Kategori', 'Satuan', 'Harga Beli (HPP)', 'Harga Jual', 'Stok', 'Stok Minimal', 'Status'];
+        $columns = ['ID', 'SKU', 'Barcode', 'Nama Produk', 'Kategori', 'Satuan', 'Harga Beli (HPP)', 'Harga Jual', 'Stok', 'Stok Minimal', 'Status', 'Cabang'];
 
         $callback = function () use ($products, $columns) {
             $file = fopen('php://output', 'w');
@@ -182,6 +187,7 @@ class ProductController extends Controller
                     $p->stock,
                     $p->min_stock,
                     $p->status ? 'Aktif' : 'Nonaktif',
+                    $p->branch?->name ?? '-',
                 ]);
             }
 
@@ -196,9 +202,9 @@ class ProductController extends Controller
      */
     public function printBarcode(Request $request)
     {
-        $allProducts = Product::where('status', true)
-            ->orderBy('name')
-            ->get();
+        $allProductsQuery = Product::where('status', true)->orderBy('name');
+        BranchContext::applyScope($allProductsQuery);
+        $allProducts = $allProductsQuery->get();
 
         $quantities = $request->input('quantities', []);
         $productIds = $request->input('product_ids', []);
@@ -223,7 +229,9 @@ class ProductController extends Controller
 
         $selectedProducts = collect();
         if (! empty($productIds)) {
-            $selectedProducts = Product::whereIn('id', $productIds)->orderBy('name')->get();
+            $selectedQuery = Product::whereIn('id', $productIds)->orderBy('name');
+            BranchContext::applyScope($selectedQuery);
+            $selectedProducts = $selectedQuery->get();
         }
 
         $printItems = $selectedProducts->map(function (Product $product) use ($quantities, $defaultQty) {
@@ -238,7 +246,7 @@ class ProductController extends Controller
             ];
         })->filter(fn ($item) => $item['qty'] > 0)->values();
 
-        $storeName = Setting::get('store_name', 'Kasir POS');
+        $storeName = BranchContext::storeProfile()['store_name'];
 
         return view('products.barcode', compact(
             'allProducts',

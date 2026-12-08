@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CashShift;
 use App\Models\CashTransaction;
 use App\Services\CashService;
+use App\Support\BranchContext;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,7 +20,8 @@ class CashShiftController extends Controller
     {
         $user = Auth::user();
 
-        $query = CashShift::with('user')->latest('opened_at');
+        $query = CashShift::with(['user', 'branch'])->latest('opened_at');
+        BranchContext::applyScope($query);
 
         // Non-superadmin / non-owner can only see their own shifts
         if (!$user->hasRole(['super-admin', 'admin', 'owner'])) {

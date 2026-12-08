@@ -114,7 +114,12 @@
                             </td>
                             <td>
                                 <div class="fw-semibold text-dark">{{ $prod->name }}</div>
-                                <small class="text-muted">{{ $prod->unit?->name ?? '-' }}</small>
+                                <small class="text-muted">
+                                    {{ $prod->unit?->name ?? '-' }}
+                                    @if(\App\Support\BranchContext::isAllBranchesMode() && $prod->branch)
+                                        &bull; <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">{{ $prod->branch->name }}</span>
+                                    @endif
+                                </small>
                             </td>
                             <td>
                                 <span class="badge bg-light text-dark border">{{ $prod->category?->name ?? 'Uncategorized' }}</span>
