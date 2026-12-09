@@ -20,6 +20,9 @@ class Sale extends Model
         'discount_type',
         'discount_value',
         'discount_amount',
+        'voucher_id',
+        'voucher_code',
+        'voucher_discount',
         'tax_percentage',
         'tax_amount',
         'shipping_cost',
@@ -42,6 +45,7 @@ class Sale extends Model
             'subtotal' => 'decimal:2',
             'discount_value' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'voucher_discount' => 'decimal:2',
             'tax_percentage' => 'decimal:2',
             'tax_amount' => 'decimal:2',
             'shipping_cost' => 'decimal:2',
@@ -56,7 +60,12 @@ class Sale extends Model
      */
     public function getProductNetSalesAttribute(): float
     {
-        return max(0, (float) $this->subtotal - (float) $this->discount_amount);
+        return max(0, (float) $this->subtotal - (float) $this->discount_amount - (float) $this->voucher_discount);
+    }
+
+    public function voucher()
+    {
+        return $this->belongsTo(Voucher::class);
     }
 
     public function branch()

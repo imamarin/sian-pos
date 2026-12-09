@@ -358,12 +358,32 @@
                     <div class="d-flex justify-content-between align-items-center mb-1 small">
                         <span class="text-muted">Diskon Nota:</span>
                         <div class="d-flex gap-1" style="width: 200px;">
-                            <input type="text" inputmode="numeric" id="inputDiscount" class="form-control form-control-sm text-end input-rupiah" value="0" oninput="renderCartSummary()">
+                            <input type="text" inputmode="numeric" id="inputDiscount" class="form-control form-control-sm text-end input-rupiah" value="0" oninput="onCartManualDiscountChange()">
                             <select id="selectDiscountType" class="form-select form-select-sm" style="width: 80px;" onchange="handleCartDiscountTypeChange()">
                                 <option value="fixed">Rp</option>
                                 <option value="percentage">%</option>
                             </select>
                         </div>
+                    </div>
+
+                    <!-- Voucher / Kupon Belanja -->
+                    <div class="mb-1 small">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted"><i class="bi bi-ticket-perforated text-primary me-1"></i>Voucher:</span>
+                            <div class="input-group input-group-sm" style="width: 200px;">
+                                <input type="text" id="inputVoucherCode" class="form-control form-control-sm font-monospace text-uppercase" placeholder="Kode / scan..." onkeydown="if(event.key==='Enter'){event.preventDefault();applyVoucherCode(false);}">
+                                <button type="button" id="btnApplyVoucher" class="btn btn-outline-primary px-2" onclick="applyVoucherCode(false)" title="Terapkan Voucher">
+                                    Pakai
+                                </button>
+                            </div>
+                        </div>
+                        <div id="appliedVoucherBadge" class="d-none mt-1 px-2 py-1 rounded-2 bg-success-subtle text-success border border-success-subtle d-flex justify-content-between align-items-center" style="font-size: 0.75rem;">
+                            <span class="text-truncate me-1" id="appliedVoucherText"></span>
+                            <button type="button" class="btn btn-link btn-sm text-danger p-0 lh-1" onclick="removeAppliedVoucher()" title="Hapus Voucher">
+                                <i class="bi bi-x-circle-fill"></i>
+                            </button>
+                        </div>
+                        <div id="voucherFeedbackText" class="d-none mt-1 text-danger" style="font-size: 0.72rem;"></div>
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center mb-2 small">
@@ -591,6 +611,10 @@
                                 <div class="d-flex justify-content-between mb-1 small text-danger d-none" id="modalDiscountNotaRow">
                                     <span>Diskon Nota:</span>
                                     <span class="fw-semibold" id="modalDiscountNotaText">-Rp 0</span>
+                                </div>
+                                <div class="d-flex justify-content-between mb-1 small text-success d-none" id="modalVoucherRow">
+                                    <span id="modalVoucherLabel"><i class="bi bi-ticket-perforated me-1"></i>Voucher:</span>
+                                    <span class="fw-semibold" id="modalVoucherText">-Rp 0</span>
                                 </div>
                                 <div class="d-flex justify-content-between mb-1 small d-none" id="modalTaxRow">
                                     <span class="text-muted">PPN:</span>
@@ -1455,6 +1479,185 @@
 
         list.innerHTML = html;
         renderCartSummary();
+        scheduleVoucherRevalidation();
+    }
+
+    let appliedVoucher = null;
+    let voucherRevalidateTimer = null;
+
+    function getCartManualDiscount(subtotal) {
+        const rawDisc = (document.getElementById('inputDiscount').value || '').toString().replace(/\./g, '');
+        const discountInput = parseFloat(rawDisc) || 0;
+        const discountType = document.getElementById('selectDiscountType').value;
+        let discountAmount = 0;
+
+        if (discountType === 'percentage') {
+            discountAmount = (subtotal * discountInput) / 100;
+        } else {
+            discountAmount = discountInput;
+        }
+        return Math.min(subtotal, Math.max(0, discountAmount));
+    }
+
+    function onCartManualDiscountChange() {
+        renderCartSummary();
+        scheduleVoucherRevalidation();
+    }
+
+    function scheduleVoucherRevalidation() {
+        if (!appliedVoucher) return;
+        if (cart.length === 0) {
+            removeAppliedVoucher(true);
+            return;
+        }
+        clearTimeout(voucherRevalidateTimer);
+        voucherRevalidateTimer = setTimeout(() => {
+            applyVoucherCode(true);
+        }, 250);
+    }
+
+    function removeAppliedVoucher(silent = false) {
+        appliedVoucher = null;
+        const badge = document.getElementById('appliedVoucherBadge');
+        const feedback = document.getElementById('voucherFeedbackText');
+        const input = document.getElementById('inputVoucherCode');
+        if (badge) badge.classList.add('d-none');
+        if (feedback) {
+            feedback.classList.add('d-none');
+            feedback.textContent = '';
+        }
+        if (input && !silent) input.value = '';
+        renderCartSummary();
+    }
+
+    async function applyVoucherCode(silent = false) {
+        const input = document.getElementById('inputVoucherCode');
+        const btn = document.getElementById('btnApplyVoucher');
+        const feedback = document.getElementById('voucherFeedbackText');
+        const badge = document.getElementById('appliedVoucherBadge');
+        const badgeText = document.getElementById('appliedVoucherText');
+
+        const code = (silent && appliedVoucher ? appliedVoucher.code : (input ? input.value : '')).trim().toUpperCase();
+        if (!code) {
+            if (!silent) {
+                feedback.textContent = 'Masukkan atau scan kode voucher terlebih dahulu.';
+                feedback.classList.remove('d-none');
+            }
+            return;
+        }
+
+        let subtotal = 0;
+        cart.forEach(item => {
+            subtotal += (item.subtotal !== undefined && item.is_custom_subtotal)
+                ? item.subtotal
+                : ((item.price * item.qty) - (item.discount || 0));
+        });
+        const manualDiscount = getCartManualDiscount(subtotal);
+
+        if (btn && !silent) btn.disabled = true;
+        if (feedback) feedback.classList.add('d-none');
+
+        try {
+            const response = await fetch(@json(route('pos.vouchers.validate')), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: JSON.stringify({
+                    code: code,
+                    customer_id: document.getElementById('customerSelect')?.value || null,
+                    manual_discount: manualDiscount,
+                    items: cart.map(i => ({
+                        product_id: i.product_id,
+                        qty: i.qty,
+                        selling_price: i.price,
+                        subtotal: (i.subtotal !== undefined && i.is_custom_subtotal) ? i.subtotal : Math.round((i.price * i.qty) - (i.discount || 0)),
+                        discount: i.discount || 0
+                    }))
+                })
+            });
+
+            const res = await response.json();
+
+            if (!response.ok || !res.success) {
+                if (silent && appliedVoucher) {
+                    const prevCode = appliedVoucher.code;
+                    removeAppliedVoucher(true);
+                    if (typeof showPosToast === 'function') {
+                        showPosToast(`Voucher ${prevCode} dilepas: ${res.message || 'Syarat tidak terpenuhi.'}`);
+                    }
+                } else if (feedback) {
+                    feedback.textContent = res.message || 'Voucher tidak valid.';
+                    feedback.classList.remove('d-none');
+                }
+                return;
+            }
+
+            // Jika voucher tipe Tukar Produk Gratis dan produknya belum ada di keranjang -> otomatis tambahkan 1-klik
+            if (res.needs_product_add && res.suggested_product) {
+                const sp = res.suggested_product;
+                const qtyToAdd = Math.min(Number(res.suggested_qty || 1), Number(sp.stock || 1));
+                const existingIdx = cart.findIndex(c => c.product_id === sp.id);
+                if (existingIdx !== -1) {
+                    cart[existingIdx].qty += qtyToAdd;
+                } else {
+                    const unitPrice = Number(sp.selling_price || 0);
+                    cart.push({
+                        product_id: sp.id,
+                        name: sp.name,
+                        sku: sp.sku,
+                        price: unitPrice,
+                        original_price: unitPrice,
+                        qty: qtyToAdd,
+                        stock: Number(sp.stock || 0),
+                        unit: sp.unit || 'pcs',
+                        discount_type: 'fixed',
+                        discount_value: 0,
+                        discount: 0,
+                        subtotal: unitPrice * qtyToAdd,
+                        is_custom_subtotal: false,
+                        is_custom: false,
+                        resolved_member_prices: sp.resolved_member_prices || {}
+                    });
+                }
+                if (input) input.value = res.voucher.code;
+                renderCart();
+                if (typeof showPosToast === 'function') {
+                    showPosToast(`Produk gratis "${sp.name}" (${qtyToAdd} ${sp.unit}) otomatis ditambahkan ke keranjang!`);
+                }
+                await applyVoucherCode(false);
+                return;
+            }
+
+            appliedVoucher = {
+                code: res.voucher.code,
+                name: res.voucher.name,
+                type: res.voucher.type,
+                description: res.voucher.description,
+                discount_amount: Number(res.discount_amount || 0)
+            };
+
+            if (input) input.value = appliedVoucher.code;
+            if (badge && badgeText) {
+                badgeText.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i><strong>${appliedVoucher.code}</strong> (-Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_amount)})`;
+                badge.classList.remove('d-none');
+            }
+
+            renderCartSummary();
+
+            if (!silent && typeof showPosToast === 'function') {
+                showPosToast(`Voucher ${appliedVoucher.code} berhasil diterapkan (-Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_amount)})!`);
+            }
+        } catch (e) {
+            if (!silent && feedback) {
+                feedback.textContent = 'Gagal memvalidasi voucher. Periksa koneksi.';
+                feedback.classList.remove('d-none');
+            }
+        } finally {
+            if (btn && !silent) btn.disabled = false;
+        }
     }
 
     function renderCartSummary() {
@@ -1469,20 +1672,12 @@
             totalItems += item.qty;
         });
 
-        const rawDisc = (document.getElementById('inputDiscount').value || '').toString().replace(/\./g, '');
-        const discountInput = parseFloat(rawDisc) || 0;
-        const discountType = document.getElementById('selectDiscountType').value;
-        let discountAmount = 0;
+        const discountAmount = getCartManualDiscount(subtotal);
+        const voucherDiscount = appliedVoucher
+            ? Math.min(Math.max(0, subtotal - discountAmount), Number(appliedVoucher.discount_amount || 0))
+            : 0;
 
-        if (discountType === 'percentage') {
-            discountAmount = (subtotal * discountInput) / 100;
-        } else {
-            discountAmount = discountInput;
-        }
-
-        if (discountAmount > subtotal) discountAmount = subtotal;
-
-        const afterDiscount = subtotal - discountAmount;
+        const afterDiscount = Math.max(0, subtotal - discountAmount - voucherDiscount);
         const taxPercentage = parseFloat(document.getElementById('inputTax').value) || 0;
         const taxAmount = (afterDiscount * taxPercentage) / 100;
 
@@ -1529,7 +1724,10 @@
         }
         if (discountAmount > grossSubtotal) discountAmount = grossSubtotal;
         
-        const afterDiscount = grossSubtotal - discountAmount;
+        const voucherDiscount = appliedVoucher
+            ? Math.min(Math.max(0, grossSubtotal - discountAmount), Number(appliedVoucher.discount_amount || 0))
+            : 0;
+        const afterDiscount = Math.max(0, grossSubtotal - discountAmount - voucherDiscount);
         const taxPercentage = parseFloat(document.getElementById('inputTax').value) || 0;
         const taxAmount = (afterDiscount * taxPercentage) / 100;
 
@@ -1541,6 +1739,17 @@
             document.getElementById('modalDiscountNotaText').innerText = '-Rp ' + new Intl.NumberFormat('id-ID').format(discountAmount);
         } else {
             discRow.classList.add('d-none');
+        }
+
+        const voucherRow = document.getElementById('modalVoucherRow');
+        if (voucherRow) {
+            if (appliedVoucher && voucherDiscount > 0) {
+                voucherRow.classList.remove('d-none');
+                document.getElementById('modalVoucherLabel').innerHTML = `<i class="bi bi-ticket-perforated me-1"></i>Voucher (${appliedVoucher.code}):`;
+                document.getElementById('modalVoucherText').innerText = '-Rp ' + new Intl.NumberFormat('id-ID').format(voucherDiscount);
+            } else {
+                voucherRow.classList.add('d-none');
+            }
         }
 
         const taxRow = document.getElementById('modalTaxRow');
@@ -1917,6 +2126,7 @@
             customer_id: customerId,
             discount_type: document.getElementById('selectDiscountType').value,
             discount_value: parseFloat(rawDiscVal) || 0,
+            voucher_code: appliedVoucher ? appliedVoucher.code : null,
             tax_percentage: parseFloat(document.getElementById('inputTax').value) || 0,
             shipping_cost: shippingCost,
             shipping_paid_from_drawer: shippingCost > 0 ? Boolean(document.getElementById('chkShippingFromDrawer')?.checked) : false,
@@ -1951,6 +2161,7 @@
             btn.innerHTML = '<i class="bi bi-check2-circle"></i> Selesai & Bayar (Enter)';
 
             if (res.success) {
+                removeAppliedVoucher(false);
                 checkoutModal.hide();
                 document.getElementById('successInvoiceText').innerText = 'No. Nota: ' + res.invoice_number;
                 const successLabel = document.getElementById('successChangeLabel');

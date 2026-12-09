@@ -25,6 +25,7 @@ use App\Http\Controllers\StockTransferController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VoucherController;
 use App\Http\Controllers\CashShiftController;
 use App\Http\Controllers\CashTransactionController;
 use Illuminate\Support\Facades\Route;
@@ -52,7 +53,20 @@ Route::middleware('auth')->group(function () {
     Route::prefix('pos')->name('pos.')->middleware('permission:pos.access')->group(function () {
         Route::get('/', [PosController::class, 'index'])->name('index');
         Route::get('/search-product', [PosController::class, 'searchProduct'])->name('search');
+        Route::post('/vouchers/validate', [VoucherController::class, 'validateForPos'])->name('vouchers.validate');
         Route::post('/checkout', [PosController::class, 'checkout'])->name('checkout');
+    });
+
+    // Kelola Voucher & Kupon Barcode
+    Route::prefix('vouchers')->name('vouchers.')->middleware('permission:vouchers.manage')->group(function () {
+        Route::get('/', [VoucherController::class, 'index'])->name('index');
+        Route::get('/create', [VoucherController::class, 'create'])->name('create');
+        Route::post('/', [VoucherController::class, 'store'])->name('store');
+        Route::post('/generate-batch', [VoucherController::class, 'generateBatch'])->name('generate-batch');
+        Route::get('/print', [VoucherController::class, 'printCoupons'])->name('print');
+        Route::get('/{voucher}', [VoucherController::class, 'show'])->name('show');
+        Route::patch('/{voucher}/toggle', [VoucherController::class, 'toggleStatus'])->name('toggle');
+        Route::delete('/{voucher}', [VoucherController::class, 'destroy'])->name('destroy');
     });
 
     // Shift Kasir

@@ -86,6 +86,7 @@ class PosController extends Controller
             'customer_id' => ['nullable', 'exists:customers,id'],
             'discount_type' => ['nullable', 'string', 'in:fixed,percentage'],
             'discount_value' => ['nullable', 'numeric', 'min:0'],
+            'voucher_code' => ['nullable', 'string', 'max:60'],
             'tax_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'shipping_cost' => ['nullable'],
             'shipping_paid_from_drawer' => ['nullable', 'boolean'],

@@ -80,7 +80,7 @@ class ReportService
         $sales = $query->latest('transaction_date')->get();
 
         $totalSubtotal = (float) $sales->sum('subtotal');
-        $totalDiscount = (float) $sales->sum('discount_amount');
+        $totalDiscount = (float) $sales->sum('discount_amount') + (float) $sales->sum('voucher_discount');
         $totalTax = (float) $sales->sum('tax_amount');
         $totalShipping = (float) $sales->sum('shipping_cost');
         $grossGrandTotal = (float) $sales->sum('grand_total');
@@ -117,7 +117,7 @@ class ReportService
         $sales = $salesQuery->get();
 
         $totalSubtotal = (float) $sales->sum('subtotal');
-        $totalDiscounts = (float) $sales->sum('discount_amount');
+        $totalDiscounts = (float) $sales->sum('discount_amount') + (float) $sales->sum('voucher_discount');
         $totalShippingCost = (float) $sales->sum('shipping_cost');
         $totalGrandTotal = (float) $sales->sum('grand_total');
 
@@ -442,7 +442,7 @@ class ReportService
                 DB::raw('DATE(transaction_date) as date'),
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
-                DB::raw('SUM(discount_amount) as total_discount'),
+                DB::raw('SUM(discount_amount + voucher_discount) as total_discount'),
                 DB::raw('SUM(tax_amount) as total_tax'),
                 DB::raw('SUM(shipping_cost) as total_shipping'),
                 DB::raw('SUM(grand_total) as total_grand_total')
@@ -514,7 +514,7 @@ class ReportService
                 'customer_id',
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
-                DB::raw('SUM(discount_amount) as total_discount'),
+                DB::raw('SUM(discount_amount + voucher_discount) as total_discount'),
                 DB::raw('SUM(grand_total) as total_spent'),
                 DB::raw('MAX(transaction_date) as last_transaction_date')
             )
@@ -742,7 +742,7 @@ class ReportService
                 'user_id',
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
-                DB::raw('SUM(discount_amount) as total_discount'),
+                DB::raw('SUM(discount_amount + voucher_discount) as total_discount'),
                 DB::raw('SUM(tax_amount) as total_tax'),
                 DB::raw('SUM(grand_total) as total_grand_total')
             )
@@ -1182,7 +1182,7 @@ class ReportService
                 ->get();
 
             $subtotal = (float) $sales->sum('subtotal');
-            $discounts = (float) $sales->sum('discount_amount');
+            $discounts = (float) $sales->sum('discount_amount') + (float) $sales->sum('voucher_discount');
             $grossGrandTotal = (float) $sales->sum('grand_total');
             $returns = 0.0;
             $grossCogs = 0.0;

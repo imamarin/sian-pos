@@ -139,6 +139,12 @@
                             <span>-Rp {{ number_format($sale->discount_amount, 0, ',', '.') }}</span>
                         </div>
                     @endif
+                    @if($sale->voucher_discount > 0)
+                        <div class="list-group-item d-flex justify-content-between px-0 py-2 small text-success fw-semibold">
+                            <span><i class="bi bi-ticket-perforated me-1"></i> Voucher ({{ $sale->voucher_code }}):</span>
+                            <span>-Rp {{ number_format($sale->voucher_discount, 0, ',', '.') }}</span>
+                        </div>
+                    @endif
                     @if($sale->tax_amount > 0)
                         <div class="list-group-item d-flex justify-content-between px-0 py-2 small">
                             <span class="text-muted">PPN ({{ $sale->tax_percentage }}%):</span>

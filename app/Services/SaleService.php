@@ -21,7 +21,8 @@ class SaleService
 {
     public function __construct(
         protected StockService $stockService,
-        protected CashService $cashService
+        protected CashService $cashService,
+        protected VoucherService $voucherService
     ) {}
 
     /**
@@ -134,7 +135,34 @@ class SaleService
                 $discountAmount = $subtotal;
             }
 
-            $afterDiscount = $subtotal - $discountAmount;
+            // Tentukan cabang transaksi (dari produk pertama / shift aktif / cabang operasional user)
+            $saleBranchId = $data['branch_id']
+                ?? $itemsToProcess[0]['product']->branch_id
+                ?? $currentShift?->branch_id
+                ?? BranchContext::operationalBranchId(User::find($userId));
+
+            // Validasi & hitung potongan Voucher (boleh digabung dengan diskon produk & diskon manual nota)
+            $appliedVoucher = null;
+            $voucherId = null;
+            $voucherCode = null;
+            $voucherDiscount = 0.0;
+
+            if (!empty($data['voucher_code'])) {
+                $voucherResult = $this->voucherService->validateAndCalculate(
+                    code: (string) $data['voucher_code'],
+                    cartItems: $itemsToProcess,
+                    customer: $customer,
+                    branchId: $saleBranchId,
+                    manualDiscount: (float) $discountAmount,
+                    allowFreeItemSuggestion: false
+                );
+                $appliedVoucher = $voucherResult['voucher'];
+                $voucherId = $appliedVoucher->id;
+                $voucherCode = $appliedVoucher->code;
+                $voucherDiscount = (float) $voucherResult['discount_amount'];
+            }
+
+            $afterDiscount = max(0.0, $subtotal - $discountAmount - $voucherDiscount);
 
             // Taxes
             $taxPercentage = (float) ($data['tax_percentage'] ?? Setting::get('tax_percentage', 0));
@@ -231,12 +259,6 @@ class SaleService
                 $changeAmount = $paymentMethod === 'cash' ? max(0, $paidAmount - $grandTotal) : 0;
             }
 
-            // Tentukan cabang transaksi (dari produk pertama / shift aktif / cabang operasional user)
-            $saleBranchId = $data['branch_id']
-                ?? $itemsToProcess[0]['product']->branch_id
-                ?? $currentShift?->branch_id
-                ?? BranchContext::operationalBranchId(User::find($userId));
-
             // Create Sale Header
             $sale = Sale::create([
                 'branch_id' => $saleBranchId,
@@ -249,6 +271,9 @@ class SaleService
                 'discount_type' => $discountType,
                 'discount_value' => $discountValue,
                 'discount_amount' => $discountAmount,
+                'voucher_id' => $voucherId,
+                'voucher_code' => $voucherCode,
+                'voucher_discount' => $voucherDiscount,
                 'tax_percentage' => $taxPercentage,
                 'tax_amount' => $taxAmount,
                 'shipping_cost' => $shippingCost,
@@ -262,6 +287,10 @@ class SaleService
                 'status' => 'completed',
                 'notes' => $data['notes'] ?? null,
             ]);
+
+            if ($appliedVoucher) {
+                $this->voucherService->recordUsage($appliedVoucher, $sale, $voucherDiscount, $userId);
+            }
 
             // Save details & deduct stock
             foreach ($itemsToProcess as $pItem) {

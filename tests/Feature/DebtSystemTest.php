@@ -1955,6 +1955,164 @@ class DebtSystemTest extends TestCase
             ->assertRedirect(route('stock-opnames.index', ['tab' => 'reasons']));
         $this->assertDatabaseMissing('stock_opname_reasons', ['id' => $expiredReason->id]);
     }
+
+    public function test_voucher_product_specific_percentage_combines_with_manual_discount_for_non_member(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $products = Product::take(2)->get();
+        $prodA = $products[0];
+        $prodB = $products[1];
+        $prodA->update(['stock' => 30, 'selling_price' => 30000, 'cost_price' => 15000]);
+        $prodB->update(['stock' => 30, 'selling_price' => 20000, 'cost_price' => 10000]);
+
+        // 1. Create product-specific 20% voucher usable by non-members
+        $this->actingAs($admin)->post(route('vouchers.store'), [
+            'code' => 'KOPI20',
+            'name' => 'Promo Kopi 20%',
+            'type' => 'percentage',
+            'value' => 20,
+            'max_discount' => 15000,
+            'min_purchase' => 0,
+            'scope_type' => 'product',
+            'product_ids' => [$prodA->id],
+            'usage_limit' => 10,
+            'member_only' => 0,
+        ])->assertRedirect();
+
+        $voucher = \App\Models\Voucher::where('code', 'KOPI20')->firstOrFail();
+
+        // 2. Validate via POS endpoint (2 x prodA = 60.000 eligible -> 20% = 12.000; prodB 20.000 NOT discounted)
+        $valRes = $this->actingAs($admin)->postJson(route('pos.vouchers.validate'), [
+            'code' => 'kopi20',
+            'customer_id' => null,
+            'manual_discount' => 5000,
+            'items' => [
+                ['product_id' => $prodA->id, 'qty' => 2, 'selling_price' => 30000, 'subtotal' => 60000, 'discount' => 0],
+                ['product_id' => $prodB->id, 'qty' => 1, 'selling_price' => 20000, 'subtotal' => 20000, 'discount' => 0],
+            ],
+        ]);
+        $valRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('discount_amount', 12000);
+
+        // 3. Checkout combining manual discount Rp 5.000 + voucher Rp 12.000 for non-member
+        $checkoutRes = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [
+                ['product_id' => $prodA->id, 'qty' => 2, 'selling_price' => 30000, 'subtotal' => 60000, 'discount' => 0],
+                ['product_id' => $prodB->id, 'qty' => 1, 'selling_price' => 20000, 'subtotal' => 20000, 'discount' => 0],
+            ],
+            'customer_id' => null,
+            'discount_type' => 'fixed',
+            'discount_value' => 5000,
+            'voucher_code' => 'KOPI20',
+            'tax_percentage' => 0,
+            'paid_amount' => 63000,
+            'payment_method' => 'cash',
+        ]);
+        $checkoutRes->assertStatus(200)->assertJsonPath('success', true);
+
+        $sale = Sale::findOrFail($checkoutRes->json('sale_id'));
+        $this->assertEquals(80000.0, (float) $sale->subtotal);
+        $this->assertEquals(5000.0, (float) $sale->discount_amount);
+        $this->assertEquals(12000.0, (float) $sale->voucher_discount);
+        $this->assertEquals('KOPI20', $sale->voucher_code);
+        $this->assertEquals(63000.0, (float) $sale->grand_total);
+        $this->assertEquals(1, (int) $voucher->fresh()->used_count);
+        $this->assertDatabaseHas('voucher_usages', ['voucher_id' => $voucher->id, 'sale_id' => $sale->id]);
+
+        // 4. Receipt & Sale Show display voucher deduction; P&L nets out voucher discount
+        $this->actingAs($admin)->get(route('sales.receipt', $sale->id))
+            ->assertStatus(200)
+            ->assertSee('Voucher (KOPI20)')
+            ->assertSee('-12.000');
+
+        $pl = app(\App\Services\ReportService::class)->getProfitLossReport(now()->startOfDay(), now()->endOfDay());
+        $this->assertEquals(63000.0, (float) $pl['total_revenue']);
+    }
+
+    public function test_voucher_free_item_suggestion_redeem_and_single_use_lock(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $prod = Product::firstOrFail();
+        $prod->update(['stock' => 10, 'selling_price' => 25000, 'cost_price' => 12000]);
+
+        $this->actingAs($admin)->post(route('vouchers.store'), [
+            'code' => 'GRATIS1',
+            'name' => 'Tukar Gratis 1 Produk',
+            'type' => 'free_item',
+            'max_qty' => 1,
+            'scope_type' => 'product',
+            'product_ids' => [$prod->id],
+            'usage_limit' => 1,
+        ])->assertRedirect();
+
+        // 1. Validating when free product not yet in cart suggests adding it automatically
+        $suggestRes = $this->actingAs($admin)->postJson(route('pos.vouchers.validate'), [
+            'code' => 'GRATIS1',
+            'items' => [],
+        ]);
+        $suggestRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('needs_product_add', true)
+            ->assertJsonPath('suggested_product.id', $prod->id);
+
+        // 2. Redeem free product at checkout -> Rp 0 grand total, stock -1
+        $checkoutRes = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [
+                ['product_id' => $prod->id, 'qty' => 1, 'selling_price' => 25000, 'subtotal' => 25000, 'discount' => 0],
+            ],
+            'voucher_code' => 'GRATIS1',
+            'tax_percentage' => 0,
+            'paid_amount' => 0,
+            'payment_method' => 'cash',
+        ]);
+        $checkoutRes->assertStatus(200)->assertJsonPath('success', true);
+
+        $sale = Sale::findOrFail($checkoutRes->json('sale_id'));
+        $this->assertEquals(0.0, (float) $sale->grand_total);
+        $this->assertEquals(25000.0, (float) $sale->voucher_discount);
+        $this->assertEquals(9, (int) $prod->fresh()->stock);
+
+        // 3. Re-using the single-use voucher is rejected
+        $reuseRes = $this->actingAs($admin)->postJson(route('pos.vouchers.validate'), [
+            'code' => 'GRATIS1',
+            'items' => [
+                ['product_id' => $prod->id, 'qty' => 1, 'selling_price' => 25000, 'subtotal' => 25000, 'discount' => 0],
+            ],
+        ]);
+        $reuseRes->assertStatus(422)->assertJsonPath('success', false);
+    }
+
+    public function test_voucher_batch_generation_and_barcode_coupon_printing(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+
+        $res = $this->actingAs($admin)->post(route('vouchers.generate-batch'), [
+            'prefix' => 'EVENT',
+            'quantity' => 5,
+            'name' => 'Kupon Event Pembukaan',
+            'type' => 'fixed',
+            'value' => 25000,
+            'scope_type' => 'all',
+            'usage_limit' => 1,
+        ]);
+        $res->assertRedirect();
+
+        $batchVouchers = \App\Models\Voucher::where('name', 'Kupon Event Pembukaan')->get();
+        $this->assertCount(5, $batchVouchers);
+        $batchCode = $batchVouchers->first()->batch_code;
+        $this->assertNotNull($batchCode);
+
+        // Verify UI pages & barcode print view render cleanly
+        $this->actingAs($admin)->get(route('vouchers.index'))->assertStatus(200)->assertSee($batchCode);
+        $this->actingAs($admin)->get(route('vouchers.create', ['mode' => 'batch']))->assertStatus(200)->assertSee('Generate Banyak Kode Voucher Unik');
+        $this->actingAs($admin)->get(route('vouchers.show', $batchVouchers->first()->id))->assertStatus(200)->assertSee('<svg', false);
+        $printRes = $this->actingAs($admin)->get(route('vouchers.print', ['batch' => $batchCode]));
+        $printRes->assertStatus(200)->assertSee('<svg', false);
+        foreach ($batchVouchers as $bv) {
+            $printRes->assertSee($bv->code);
+        }
+    }
 }
 
 

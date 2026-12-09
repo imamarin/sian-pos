@@ -45,6 +45,7 @@ class Permission extends Model
             ['name' => 'Buka Terminal Kasir (POS) & Transaksi', 'slug' => 'pos.access', 'group' => 'pos'],
             ['name' => 'Kelola Shift Kasir & Kas Laci', 'slug' => 'shifts.manage', 'group' => 'pos'],
             ['name' => 'Lihat Riwayat Penjualan & Cetak Struk/PDF', 'slug' => 'sales.view', 'group' => 'pos'],
+            ['name' => 'Kelola Voucher, Promo & Cetak Kupon Barcode', 'slug' => 'vouchers.manage', 'group' => 'pos'],
 
             // 2. Inventori & Stok (inventory)
             ['name' => 'Lihat Data Produk & Cetak Barcode', 'slug' => 'products.view', 'group' => 'inventory'],
@@ -82,7 +83,7 @@ class Permission extends Model
     {
         return [
             'admin' => [
-                'pos.access', 'shifts.manage', 'sales.view',
+                'pos.access', 'shifts.manage', 'sales.view', 'vouchers.manage',
                 'products.view', 'products.manage', 'stocks.manage', 'transfers.manage',
                 'purchases.manage', 'purchases.receive', 'payables.manage',
                 'customers.manage', 'receivables.manage', 'returns.sales', 'returns.purchases',
@@ -101,7 +102,7 @@ class Permission extends Model
                 'reports.inventory',
             ],
             'owner' => [
-                'sales.view', 'products.view',
+                'sales.view', 'vouchers.manage', 'products.view',
                 'purchases.manage', 'branches.manage',
                 'reports.sales', 'reports.inventory', 'reports.finance',
             ],

@@ -511,6 +511,13 @@
             </a>
             @endif
 
+            <!-- Nav: Voucher & Kupon -->
+            @if($u->hasPermission('vouchers.manage'))
+            <a href="{{ route('vouchers.index') }}" class="nav-link-custom {{ request()->routeIs('vouchers.*') ? 'active' : '' }}">
+                <i class="bi bi-ticket-perforated-fill"></i> Voucher & Kupon
+            </a>
+            @endif
+
             <!-- Nav: Inventori & Produk -->
             @if($u->hasPermission(['products.view', 'products.manage', 'stocks.manage']))
             <div class="sidebar-heading">Inventori & Produk</div>

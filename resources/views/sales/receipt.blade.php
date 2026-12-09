@@ -110,6 +110,12 @@
                 <td class="text-end">-{{ number_format($sale->discount_amount, 0, ',', '.') }}</td>
             </tr>
         @endif
+        @if($sale->voucher_discount > 0)
+            <tr>
+                <td>Voucher ({{ $sale->voucher_code }}):</td>
+                <td class="text-end">-{{ number_format($sale->voucher_discount, 0, ',', '.') }}</td>
+            </tr>
+        @endif
         @if($sale->tax_amount > 0)
             <tr>
                 <td>PPN ({{ $sale->tax_percentage }}%):</td>
