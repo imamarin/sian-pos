@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 
@@ -113,6 +114,11 @@ class BranchController extends Controller
 
         if ($target === 'all') {
             session([BranchContext::SESSION_KEY => 'all']);
+            ActivityLogger::log(
+                module: 'auth',
+                action: 'switch_branch',
+                description: 'Berpindah tampilan ke mode: Semua Cabang (Konsolidasi)'
+            );
             return back()->with('success', 'Mode tampilan diubah ke: Semua Cabang (Konsolidasi).');
         }
 
@@ -122,6 +128,14 @@ class BranchController extends Controller
         }
 
         session([BranchContext::SESSION_KEY => $branch->id]);
+
+        ActivityLogger::log(
+            module: 'auth',
+            action: 'switch_branch',
+            description: "Berpindah cabang aktif ke: {$branch->name} ({$branch->code})",
+            subject: $branch,
+            branchId: $branch->id
+        );
 
         return back()->with('success', "Cabang aktif berpindah ke: {$branch->name} ({$branch->code}).");
     }

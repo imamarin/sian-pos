@@ -9,6 +9,7 @@ use App\Models\Sale;
 use App\Models\Voucher;
 use App\Models\VoucherTarget;
 use App\Models\VoucherUsage;
+use App\Support\ActivityLogger;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Collection;
@@ -278,53 +279,70 @@ class VoucherService
             $prefix = substr($prefix, 0, 10);
             $batchCode = 'BCH-' . Carbon::now()->format('Ymd-His');
 
-            $created = collect();
             $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            $created = ActivityLogger::withoutLogging(function () use ($quantity, $prefix, $batchCode, $data, $userId, $alphabet) {
+                $items = collect();
+                for ($i = 0; $i < $quantity; $i++) {
+                    $code = '';
+                    do {
+                        $rand = '';
+                        for ($c = 0; $c < 6; $c++) {
+                            $rand .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+                        }
+                        $code = "{$prefix}-{$rand}";
+                    } while (Voucher::where('code', $code)->exists());
 
-            for ($i = 0; $i < $quantity; $i++) {
-                $code = '';
-                do {
-                    $rand = '';
-                    for ($c = 0; $c < 6; $c++) {
-                        $rand .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-                    }
-                    $code = "{$prefix}-{$rand}";
-                } while (Voucher::where('code', $code)->exists());
+                    $voucher = Voucher::create([
+                        'code' => $code,
+                        'name' => $data['name'],
+                        'batch_code' => $batchCode,
+                        'type' => $data['type'],
+                        'value' => $data['type'] === 'free_item' ? 0 : (float) ($data['value'] ?? 0),
+                        'max_discount' => !empty($data['max_discount']) ? (float) $data['max_discount'] : null,
+                        'max_qty' => $data['type'] === 'free_item' ? max(1, (int) ($data['max_qty'] ?? 1)) : 1,
+                        'min_purchase' => (float) ($data['min_purchase'] ?? 0),
+                        'scope_type' => $data['scope_type'] ?? 'all',
+                        'usage_limit' => isset($data['usage_limit']) && $data['usage_limit'] !== '' && $data['usage_limit'] !== null
+                            ? (int) $data['usage_limit']
+                            : 1,
+                        'used_count' => 0,
+                        'per_customer_limit' => !empty($data['per_customer_limit']) ? (int) $data['per_customer_limit'] : null,
+                        'branch_id' => !empty($data['branch_id']) ? (int) $data['branch_id'] : null,
+                        'member_only' => !empty($data['member_only']),
+                        'member_level' => !empty($data['member_level']) ? strtolower(trim((string) $data['member_level'])) : null,
+                        'valid_from' => !empty($data['valid_from']) ? Carbon::parse($data['valid_from']) : null,
+                        'valid_until' => !empty($data['valid_until']) ? Carbon::parse($data['valid_until']) : null,
+                        'status' => true,
+                        'notes' => $data['notes'] ?? null,
+                        'created_by' => $userId,
+                    ]);
 
-                $voucher = Voucher::create([
-                    'code' => $code,
-                    'name' => $data['name'],
+                    $this->syncTargets(
+                        $voucher,
+                        $voucher->scope_type,
+                        $data['category_ids'] ?? [],
+                        $data['product_ids'] ?? []
+                    );
+
+                    $items->push($voucher);
+                }
+
+                return $items;
+            });
+
+            ActivityLogger::log(
+                module: 'voucher',
+                action: 'generated',
+                description: "Generate batch voucher {$batchCode} ({$created->count()} kode unik: {$data['name']})",
+                subject: $created->first(),
+                newValues: [
                     'batch_code' => $batchCode,
+                    'quantity' => $created->count(),
+                    'name' => $data['name'],
                     'type' => $data['type'],
-                    'value' => $data['type'] === 'free_item' ? 0 : (float) ($data['value'] ?? 0),
-                    'max_discount' => !empty($data['max_discount']) ? (float) $data['max_discount'] : null,
-                    'max_qty' => $data['type'] === 'free_item' ? max(1, (int) ($data['max_qty'] ?? 1)) : 1,
-                    'min_purchase' => (float) ($data['min_purchase'] ?? 0),
-                    'scope_type' => $data['scope_type'] ?? 'all',
-                    'usage_limit' => isset($data['usage_limit']) && $data['usage_limit'] !== '' && $data['usage_limit'] !== null
-                        ? (int) $data['usage_limit']
-                        : 1,
-                    'used_count' => 0,
-                    'per_customer_limit' => !empty($data['per_customer_limit']) ? (int) $data['per_customer_limit'] : null,
-                    'branch_id' => !empty($data['branch_id']) ? (int) $data['branch_id'] : null,
-                    'member_only' => !empty($data['member_only']),
-                    'member_level' => !empty($data['member_level']) ? strtolower(trim((string) $data['member_level'])) : null,
-                    'valid_from' => !empty($data['valid_from']) ? Carbon::parse($data['valid_from']) : null,
-                    'valid_until' => !empty($data['valid_until']) ? Carbon::parse($data['valid_until']) : null,
-                    'status' => true,
-                    'notes' => $data['notes'] ?? null,
-                    'created_by' => $userId,
-                ]);
-
-                $this->syncTargets(
-                    $voucher,
-                    $voucher->scope_type,
-                    $data['category_ids'] ?? [],
-                    $data['product_ids'] ?? []
-                );
-
-                $created->push($voucher);
-            }
+                ],
+                branchId: !empty($data['branch_id']) ? (int) $data['branch_id'] : null
+            );
 
             return [
                 'batch_code' => $batchCode,

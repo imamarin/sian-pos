@@ -73,6 +73,7 @@ class Permission extends Model
             ['name' => 'Kelola Pengguna & Peran (Role / Hak Akses)', 'slug' => 'users.manage', 'group' => 'settings'],
             ['name' => 'Kelola Cabang & Akses Lintas Cabang', 'slug' => 'branches.manage', 'group' => 'settings'],
             ['name' => 'Kelola Pengaturan Toko & Alokasi Laba', 'slug' => 'settings.manage', 'group' => 'settings'],
+            ['name' => 'Lihat & Audit Log Aktivitas Pengguna', 'slug' => 'logs.view', 'group' => 'settings'],
         ];
     }
 
@@ -88,7 +89,7 @@ class Permission extends Model
                 'purchases.manage', 'purchases.receive', 'payables.manage',
                 'customers.manage', 'receivables.manage', 'returns.sales', 'returns.purchases',
                 'reports.sales', 'reports.inventory', 'reports.finance',
-                'users.manage', 'branches.manage', 'settings.manage',
+                'users.manage', 'branches.manage', 'settings.manage', 'logs.view',
             ],
             'kasir' => [
                 'pos.access', 'shifts.manage', 'sales.view',
@@ -103,7 +104,7 @@ class Permission extends Model
             ],
             'owner' => [
                 'sales.view', 'vouchers.manage', 'products.view',
-                'purchases.manage', 'branches.manage',
+                'purchases.manage', 'branches.manage', 'logs.view',
                 'reports.sales', 'reports.inventory', 'reports.finance',
             ],
         ];

@@ -8,6 +8,7 @@ use App\Models\StockOpname;
 use App\Models\StockOpnameDetail;
 use App\Models\StockOpnameReason;
 use App\Services\StockService;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
@@ -259,6 +260,20 @@ class StockOpnameController extends Controller
                         notes: $movementNotes
                     );
                 }
+
+                $itemCount = count($request->input('items'));
+                ActivityLogger::log(
+                    module: 'stock',
+                    action: 'adjusted',
+                    description: "Memproses Stok Opname #{$opnameNumber} ({$itemCount} produk diperiksa)",
+                    subject: $opname,
+                    newValues: [
+                        'opname_number' => $opnameNumber,
+                        'items_count' => $itemCount,
+                        'notes' => $opname->notes,
+                    ],
+                    branchId: $opname->branch_id
+                );
             });
 
             return redirect()->route('stock-opnames.index')->with('success', 'Stok opname dan penyesuaian saldo berhasil diproses.');

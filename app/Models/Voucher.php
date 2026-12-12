@@ -2,12 +2,22 @@
 
 namespace App\Models;
 
+use App\Traits\LogsActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Voucher extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsActivity;
+
+    protected string $activityModule = 'voucher';
+    protected string $activityEntityName = 'voucher';
+    protected array $activityIgnoredAttributes = ['used_count'];
+
+    public function getActivitySubjectLabel(): string
+    {
+        return "{$this->code} ({$this->name})";
+    }
 
     protected $fillable = [
         'code',

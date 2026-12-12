@@ -139,12 +139,18 @@ class VoucherController extends Controller
         }
         $products = $productsQuery->get();
 
-        return view('vouchers.create', compact('mode', 'branches', 'categories', 'memberLevels', 'products'));
+        $canSelectBranch = BranchContext::canSwitchBranch();
+        $defaultBranchId = $canSelectBranch ? null : BranchContext::operationalBranchId();
+
+        return view('vouchers.create', compact('mode', 'branches', 'categories', 'memberLevels', 'products', 'canSelectBranch', 'defaultBranchId'));
     }
 
     public function store(Request $request)
     {
         $validated = $this->validateVoucherInput($request, isBatch: false);
+        if (!BranchContext::canSwitchBranch()) {
+            $validated['branch_id'] = BranchContext::operationalBranchId();
+        }
 
         try {
             $voucher = Voucher::create([
@@ -189,6 +195,9 @@ class VoucherController extends Controller
     {
         $validated = $this->validateVoucherInput($request, isBatch: true);
         $validated['member_only'] = $request->boolean('member_only');
+        if (!BranchContext::canSwitchBranch()) {
+            $validated['branch_id'] = BranchContext::operationalBranchId();
+        }
 
         try {
             $result = $this->voucherService->generateBatch($validated, Auth::id());

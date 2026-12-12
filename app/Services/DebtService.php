@@ -11,6 +11,7 @@ use App\Models\ReceivablePayment;
 use App\Models\ReceivablePaymentAllocation;
 use App\Models\Sale;
 use App\Models\Supplier;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
@@ -155,6 +156,15 @@ class DebtService
                 );
             }
 
+            ActivityLogger::log(
+                module: 'debt',
+                action: 'paid',
+                description: "Menerima pembayaran piutang #{$paymentNumber} dari {$customer->name} sebesar Rp " . number_format($amount, 0, ',', '.') . ' (' . strtoupper($paymentMethod) . ')',
+                subject: $customer,
+                newValues: ['payment_number' => $paymentNumber, 'amount' => $amount, 'payment_method' => $paymentMethod],
+                branchId: $payment->branch_id
+            );
+
             return $payment->load(['customer', 'user', 'allocations.sale']);
         });
     }
@@ -257,6 +267,14 @@ class DebtService
                     description: "Pembayaran Hutang Supplier {$supplier->name} #{$paymentNumber}"
                 );
             }
+
+            ActivityLogger::log(
+                module: 'debt',
+                action: 'paid',
+                description: "Membayar hutang supplier #{$paymentNumber} ke {$supplier->name} sebesar Rp " . number_format($amount, 0, ',', '.') . ' (' . strtoupper($paymentMethod) . ')',
+                subject: $supplier,
+                newValues: ['payment_number' => $paymentNumber, 'amount' => $amount, 'payment_method' => $paymentMethod]
+            );
 
             return $payment->load(['supplier', 'user', 'allocations.purchase']);
         });

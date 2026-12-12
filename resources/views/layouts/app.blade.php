@@ -663,7 +663,7 @@
             @endif
 
             <!-- Nav: Pengaturan -->
-            @if($u->hasPermission(['users.manage', 'branches.manage', 'settings.manage']))
+            @if($u->hasPermission(['users.manage', 'branches.manage', 'settings.manage', 'logs.view']))
             <div class="sidebar-heading">Sistem & Pengaturan</div>
             @if($u->hasPermission('branches.manage'))
             <a href="{{ route('branches.index') }}" class="nav-link-custom {{ request()->routeIs('branches.*') ? 'active' : '' }}">
@@ -681,6 +681,11 @@
             @if($u->hasPermission('settings.manage'))
             <a href="{{ route('settings.index') }}" class="nav-link-custom {{ request()->routeIs('settings.*') ? 'active' : '' }}">
                 <i class="bi bi-gear-fill"></i> Pengaturan Toko
+            </a>
+            @endif
+            @if($u->hasPermission('logs.view'))
+            <a href="{{ route('activity-logs.index') }}" class="nav-link-custom {{ request()->routeIs('activity-logs.*') ? 'active' : '' }}">
+                <i class="bi bi-journal-text"></i> Log Aktivitas
             </a>
             @endif
             @endif

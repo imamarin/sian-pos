@@ -183,14 +183,20 @@
 
                 <div class="col-12 col-md-4">
                     <label class="form-label small fw-semibold">Berlaku di Cabang</label>
-                    <select name="branch_id" class="form-select">
-                        <option value="">Semua Cabang (Lintas Cabang)</option>
-                        @foreach($branches as $br)
-                            <option value="{{ $br->id }}" {{ old('branch_id') == $br->id ? 'selected' : '' }}>
-                                {{ $br->code }} - {{ $br->name }}
-                            </option>
-                        @endforeach
-                    </select>
+                    @if($canSelectBranch)
+                        <select name="branch_id" class="form-select">
+                            <option value="">Semua Cabang (Lintas Cabang)</option>
+                            @foreach($branches as $br)
+                                <option value="{{ $br->id }}" {{ old('branch_id') == $br->id ? 'selected' : '' }}>
+                                    {{ $br->code }} - {{ $br->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    @else
+                        @php $lockedBranch = $branches->firstWhere('id', $defaultBranchId); @endphp
+                        <input type="hidden" name="branch_id" value="{{ $defaultBranchId }}">
+                        <input type="text" class="form-control bg-light fw-semibold" value="{{ $lockedBranch ? $lockedBranch->code . ' - ' . $lockedBranch->name : 'Cabang Aktif' }}" readonly>
+                    @endif
                 </div>
 
                 <div class="col-12 col-md-4">

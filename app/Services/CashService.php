@@ -8,6 +8,7 @@ use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
@@ -31,7 +32,7 @@ class CashService
         $user = User::find($userId);
         $resolvedBranchId = $branchId ?? BranchContext::operationalBranchId($user);
 
-        return CashShift::create([
+        $shift = CashShift::create([
             'branch_id' => $resolvedBranchId,
             'user_id' => $userId,
             'opening_cash' => $openingCash,
@@ -39,6 +40,18 @@ class CashService
             'status' => 'open',
             'notes' => $notes,
         ]);
+
+        ActivityLogger::log(
+            module: 'cash',
+            action: 'opened',
+            description: 'Membuka Shift Kasir dengan modal awal Rp ' . number_format($openingCash, 0, ',', '.'),
+            subject: $shift,
+            newValues: ['opening_cash' => $openingCash, 'notes' => $notes],
+            branchId: $resolvedBranchId,
+            actor: $user
+        );
+
+        return $shift;
     }
 
     /**
@@ -141,6 +154,20 @@ class CashService
             'status' => 'closed',
             'notes' => $notes ?? $shift->notes,
         ]);
+
+        $diffText = $difference == 0
+            ? 'Sesuai (Rp 0)'
+            : (($difference > 0 ? '+' : '-') . 'Rp ' . number_format(abs($difference), 0, ',', '.'));
+
+        ActivityLogger::log(
+            module: 'cash',
+            action: 'closed',
+            description: "Menutup Shift Kasir #{$shift->id} (Sistem: Rp " . number_format($expectedCash, 0, ',', '.') . ', Aktual: Rp ' . number_format($actualCash, 0, ',', '.') . ", Selisih: {$diffText})",
+            subject: $shift,
+            oldValues: ['expected_cash' => $expectedCash],
+            newValues: ['actual_cash' => $actualCash, 'difference' => $difference, 'notes' => $notes],
+            branchId: $shift->branch_id
+        );
 
         return $shift;
     }

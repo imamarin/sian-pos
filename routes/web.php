@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CategoryController;
@@ -240,5 +241,12 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:users.manage')->group(function () {
         Route::resource('users', UserController::class);
         Route::resource('roles', RoleController::class)->except(['create', 'show', 'edit']);
+    });
+
+    // Audit Trail / Log Aktivitas Pengguna
+    Route::prefix('activity-logs')->name('activity-logs.')->middleware('permission:logs.view')->group(function () {
+        Route::get('/', [ActivityLogController::class, 'index'])->name('index');
+        Route::get('/excel', [ActivityLogController::class, 'exportExcel'])->name('excel');
+        Route::delete('/clear', [ActivityLogController::class, 'clear'])->name('clear');
     });
 });

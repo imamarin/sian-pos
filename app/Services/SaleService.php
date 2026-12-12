@@ -12,6 +12,7 @@ use App\Models\SaleDetail;
 use App\Models\SalePayment;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
@@ -435,6 +436,31 @@ class SaleService
                     }
                 }
             }
+
+            $extraParts = [];
+            if ($discountAmount > 0) {
+                $extraParts[] = 'Diskon Rp ' . number_format((float) $discountAmount, 0, ',', '.');
+            }
+            if ($voucherDiscount > 0) {
+                $extraParts[] = "Voucher {$voucherCode} -Rp " . number_format((float) $voucherDiscount, 0, ',', '.');
+            }
+            $extraStr = !empty($extraParts) ? ' [' . implode(', ', $extraParts) . ']' : '';
+
+            ActivityLogger::log(
+                module: 'sale',
+                action: 'checkout',
+                description: "Transaksi POS #{$invoiceNumber} sebesar Rp " . number_format((float) $grandTotal, 0, ',', '.') . ' (' . strtoupper($paymentMethod) . "){$extraStr}",
+                subject: $sale,
+                newValues: [
+                    'invoice_number' => $invoiceNumber,
+                    'grand_total' => (float) $grandTotal,
+                    'payment_method' => $paymentMethod,
+                    'discount_amount' => (float) $discountAmount,
+                    'voucher_code' => $voucherCode,
+                    'voucher_discount' => (float) $voucherDiscount,
+                ],
+                branchId: $saleBranchId
+            );
 
             return $sale->load(['details.product', 'customer', 'user', 'payments']);
         });

@@ -9,6 +9,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ReportService;
 use App\Services\StockService;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Exception;
@@ -209,6 +210,16 @@ class StockController extends Controller
 
             $prodName = $movement->product?->name ?? 'Produk';
             $actionWord = $direction === 'in' ? 'penambahan (+' . $qty . ')' : 'pengeluaran (-' . $qty . ')';
+
+            ActivityLogger::log(
+                module: 'stock',
+                action: 'adjusted',
+                description: "Mutasi stok manual {$actionWord} untuk '{$prodName}' (Saldo: {$movement->stock_before} → {$movement->stock_after})",
+                subject: $movement->product,
+                oldValues: ['stock' => (float) $movement->stock_before],
+                newValues: ['stock' => (float) $movement->stock_after, 'direction' => $direction, 'qty' => $qty, 'notes' => $fullNotes],
+                branchId: $movement->branch_id
+            );
 
             return redirect()->route('stocks.history')
                 ->with('success', "Mutasi manual {$actionWord} untuk '{$prodName}' berhasil dicatat! Saldo stok kini: {$movement->stock_after}.");

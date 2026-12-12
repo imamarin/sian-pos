@@ -12,6 +12,7 @@ use App\Models\PurchaseReceipt;
 use App\Models\PurchaseReceiptDetail;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
@@ -205,6 +206,19 @@ class PurchaseService
                 }
             }
 
+            ActivityLogger::log(
+                module: 'purchase',
+                action: 'created',
+                description: "Mencatat Pembelian PO #{$purchaseNumber} total Rp " . number_format((float) $grandTotal, 0, ',', '.') . ' (' . strtoupper($paymentMethod) . ')',
+                subject: $purchase,
+                newValues: [
+                    'purchase_number' => $purchaseNumber,
+                    'grand_total' => (float) $grandTotal,
+                    'paid_amount' => (float) $paidAmount,
+                    'payment_method' => $paymentMethod,
+                ]
+            );
+
             return $purchase->load(['details.product', 'supplier', 'user']);
         });
     }
@@ -332,6 +346,19 @@ class PurchaseService
                 $lockedPurchase->receive_status = 'pending';
             }
             $lockedPurchase->save();
+
+            ActivityLogger::log(
+                module: 'purchase',
+                action: 'received',
+                description: "Pengambilan gudang #{$receiptNumber} dari PO #{$lockedPurchase->purchase_number} (" . count($validItems) . ' item)',
+                subject: $receipt,
+                newValues: [
+                    'receipt_number' => $receiptNumber,
+                    'purchase_number' => $lockedPurchase->purchase_number,
+                    'items_count' => count($validItems),
+                ],
+                branchId: $receipt->branch_id
+            );
 
             return $receipt->load(['details.product.unit', 'purchase.supplier', 'user']);
         });

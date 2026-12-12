@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Permission;
 use App\Models\Role;
+use App\Support\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -83,12 +84,26 @@ class RoleController extends Controller
             'name.unique' => 'Nama peran (role) ini sudah digunakan.',
         ]);
 
+        $oldPerms = $role->permissions()->pluck('slug')->sort()->values()->all();
+
         $role->update([
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,
         ]);
 
         $role->permissions()->sync($validated['permissions'] ?? []);
+        $newPerms = $role->permissions()->pluck('slug')->sort()->values()->all();
+
+        if ($oldPerms !== $newPerms) {
+            ActivityLogger::log(
+                module: 'user',
+                action: 'updated',
+                description: "Memperbarui hak akses (permission) peran '{$role->name}' (" . count($newPerms) . ' izin aktif)',
+                subject: $role,
+                oldValues: ['permissions' => implode(', ', $oldPerms)],
+                newValues: ['permissions' => implode(', ', $newPerms)]
+            );
+        }
 
         return redirect()->route('roles.index')->with('success', "Peran '{$role->name}' dan pengaturan hak aksesnya berhasil diperbarui.");
     }

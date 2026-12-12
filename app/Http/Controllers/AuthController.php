@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\LoginRequest;
+use App\Support\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -44,6 +45,15 @@ class AuthController extends Controller
 
             $user = Auth::user();
 
+            ActivityLogger::log(
+                module: 'auth',
+                action: 'login',
+                description: "Login berhasil ke sistem ({$user->username})",
+                subject: $user,
+                branchId: $user->branch_id,
+                actor: $user
+            );
+
             // Redirect Kasir directly to POS terminal for speed
             if ($user->hasRole('kasir')) {
                 return redirect()->intended(route('pos.index'))->with('success', "Selamat datang kembali, {$user->name}!");
@@ -54,6 +64,13 @@ class AuthController extends Controller
 
         RateLimiter::hit($throttleKey, 60);
 
+        ActivityLogger::log(
+            module: 'auth',
+            action: 'login_failed',
+            description: "Percobaan login gagal untuk akun '{$input}'",
+            newValues: ['identifier' => $input]
+        );
+
         throw ValidationException::withMessages([
             'username' => 'Kredensial yang diberikan tidak cocok dengan data kami atau akun dinonaktifkan.',
         ]);
@@ -61,6 +78,18 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
+        $user = Auth::user();
+        if ($user) {
+            ActivityLogger::log(
+                module: 'auth',
+                action: 'logout',
+                description: "Logout dari sistem ({$user->username})",
+                subject: $user,
+                branchId: $user->branch_id,
+                actor: $user
+            );
+        }
+
         Auth::logout();
 
         $request->session()->invalidate();

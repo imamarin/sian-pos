@@ -3,13 +3,32 @@
 namespace App\Models;
 
 use App\Support\BranchContext;
+use App\Traits\LogsActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Product extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, LogsActivity;
+
+    protected string $activityModule = 'product';
+    protected string $activityEntityName = 'produk';
+    protected array $activityIgnoredAttributes = ['stock'];
+
+    public function describeActivityUpdate(array $old, array $new): string
+    {
+        $parts = [];
+        if (array_key_exists('cost_price', $new)) {
+            $parts[] = 'HPP: Rp ' . number_format((float) ($old['cost_price'] ?? 0), 0, ',', '.') . ' → Rp ' . number_format((float) $new['cost_price'], 0, ',', '.');
+        }
+        if (array_key_exists('selling_price', $new)) {
+            $parts[] = 'Harga Jual: Rp ' . number_format((float) ($old['selling_price'] ?? 0), 0, ',', '.') . ' → Rp ' . number_format((float) $new['selling_price'], 0, ',', '.');
+        }
+        $suffix = !empty($parts) ? ' (' . implode(', ', $parts) . ')' : '';
+
+        return "Mengubah produk: {$this->name} [{$this->sku}]{$suffix}";
+    }
 
     protected static function booted(): void
     {

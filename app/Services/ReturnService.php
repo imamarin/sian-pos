@@ -15,6 +15,7 @@ use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnDetail;
 use App\Models\SaleReturnExchange;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Carbon\Carbon;
 use Exception;
@@ -357,6 +358,20 @@ class ReturnService
                 }
             }
 
+            ActivityLogger::log(
+                module: 'return',
+                action: 'returned',
+                description: "Memproses Retur Penjualan #{$returnNumber} (Nota #{$sale->invoice_number}) nilai Rp " . number_format((float) $totalRefund, 0, ',', '.'),
+                subject: $saleReturn,
+                newValues: [
+                    'return_number' => $returnNumber,
+                    'invoice_number' => $sale->invoice_number,
+                    'total_refund' => (float) $totalRefund,
+                    'refund_method' => $refundMethod,
+                ],
+                branchId: $saleReturn->branch_id
+            );
+
             return $saleReturn->load(['details.product', 'exchanges.product', 'sale']);
         });
     }
@@ -489,6 +504,19 @@ class ReturnService
                     'payment_status' => $newStatus,
                 ]);
             }
+
+            ActivityLogger::log(
+                module: 'return',
+                action: 'returned',
+                description: "Memproses Retur Pembelian #{$returnNumber} (PO #{$purchase->purchase_number}) nilai Rp " . number_format((float) $totalAmount, 0, ',', '.'),
+                subject: $purchaseReturn,
+                newValues: [
+                    'return_number' => $returnNumber,
+                    'purchase_number' => $purchase->purchase_number,
+                    'total_amount' => (float) $totalAmount,
+                ],
+                branchId: $purchaseReturn->branch_id
+            );
 
             return $purchaseReturn->load(['details.product', 'supplier']);
         });

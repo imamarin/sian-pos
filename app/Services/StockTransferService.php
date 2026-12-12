@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Product;
 use App\Models\StockTransfer;
 use App\Models\StockTransferDetail;
+use App\Support\ActivityLogger;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -135,6 +136,20 @@ class StockTransferService
                     'notes' => $vItem['notes'],
                 ]);
             }
+
+            ActivityLogger::log(
+                module: 'transfer',
+                action: 'transferred',
+                description: "Transfer stok #{$transferNumber} dari {$fromBranch->name} ke {$toBranch->name} (" . count($validItems) . ' produk)',
+                subject: $transfer,
+                newValues: [
+                    'transfer_number' => $transferNumber,
+                    'from_branch' => $fromBranch->name,
+                    'to_branch' => $toBranch->name,
+                    'items_count' => count($validItems),
+                ],
+                branchId: $fromBranchId
+            );
 
             return $transfer->load(['fromBranch', 'toBranch', 'user', 'details.sourceProduct.unit', 'details.targetProduct.unit']);
         });

@@ -2113,6 +2113,142 @@ class DebtSystemTest extends TestCase
             $printRes->assertSee($bv->code);
         }
     }
+
+    public function test_activity_logs_capture_all_modules_export_excel_and_clear(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+        $product = Product::firstOrFail();
+        $oldPrice = (float) $product->selling_price;
+        $newPrice = $oldPrice + 5000;
+
+        // Clear any logs created during seeder setup
+        \App\Models\ActivityLog::query()->delete();
+
+        // 1. Editing product selling_price records automatic diff log (old_values vs new_values)
+        $this->actingAs($admin)->put(route('products.update', $product->id), [
+            'category_id' => $product->category_id,
+            'unit_id' => $product->unit_id,
+            'sku' => $product->sku,
+            'barcode' => $product->barcode,
+            'name' => $product->name,
+            'cost_price' => (float) $product->cost_price,
+            'selling_price' => $newPrice,
+            'min_stock' => (float) $product->min_stock,
+            'status' => 1,
+        ])->assertRedirect(route('products.index'));
+
+        $prodLog = \App\Models\ActivityLog::where('module', 'product')
+            ->where('action', 'updated')
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertEquals($oldPrice, (float) ($prodLog->old_values['selling_price'] ?? 0));
+        $this->assertEquals($newPrice, (float) ($prodLog->new_values['selling_price'] ?? 0));
+        $this->assertStringContainsString('Harga Jual', $prodLog->description);
+
+        // 2. POS checkout records explicit sale checkout log
+        $product->update(['stock' => 20]);
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => $newPrice,
+                'subtotal' => $newPrice,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => $newPrice,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'module' => 'sale',
+            'action' => 'checkout',
+        ]);
+
+        // 3. Index & filtered views render 200 for Admin; Kasir is denied (403)
+        $this->actingAs($admin)->get(route('activity-logs.index'))
+            ->assertStatus(200)
+            ->assertSee($prodLog->description);
+
+        $this->actingAs($admin)->get(route('activity-logs.index', ['module' => 'product']))
+            ->assertStatus(200)
+            ->assertSee('Harga Jual');
+
+        $this->actingAs($kasir)->get(route('activity-logs.index'))
+            ->assertStatus(403);
+
+        // 4. Export Excel (.xlsx) returns valid OpenXML workbook
+        $excelRes = $this->actingAs($admin)->get(route('activity-logs.excel'));
+        $excelRes->assertStatus(200);
+        $this->assertStringContainsString('spreadsheetml.sheet', (string) $excelRes->headers->get('Content-Type'));
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($excelRes->getFile()->getPathname()) === true);
+        $this->assertNotFalse($zip->locateName('xl/worksheets/sheet1.xml'));
+        $zip->close();
+
+        // 5. Clear logs purges existing entries and records 1 audit entry for the clear action
+        $this->actingAs($admin)->delete(route('activity-logs.clear'), ['retention' => 'all'])
+            ->assertRedirect(route('activity-logs.index'));
+
+        $this->assertEquals(1, \App\Models\ActivityLog::count());
+        $this->assertDatabaseHas('activity_logs', [
+            'module' => 'setting',
+            'action' => 'cleared',
+        ]);
+    }
+
+    public function test_admin_assigned_to_specific_branch_cannot_switch_branches(): void
+    {
+        $branch1 = \App\Models\Branch::where('is_headquarters', true)->firstOrFail();
+        $branch2 = \App\Models\Branch::create([
+            'code' => 'CBG-02',
+            'name' => 'Cabang Medan',
+            'status' => true,
+        ]);
+
+        $adminRole = \App\Models\Role::where('slug', 'admin')->firstOrFail();
+
+        $adminLocked = User::create([
+            'name' => 'Admin Cabang Medan',
+            'username' => 'admin_medan',
+            'email' => 'admin.medan@example.com',
+            'password' => bcrypt('password'),
+            'role_id' => $adminRole->id,
+            'branch_id' => $branch2->id,
+            'status' => true,
+        ]);
+
+        $adminAll = User::create([
+            'name' => 'Admin Lintas Cabang',
+            'username' => 'admin_all',
+            'email' => 'admin.all@example.com',
+            'password' => bcrypt('password'),
+            'role_id' => $adminRole->id,
+            'branch_id' => null,
+            'status' => true,
+        ]);
+
+        // 1. Branch-locked Admin cannot switch branch
+        $this->assertFalse(\App\Support\BranchContext::canSwitchBranch($adminLocked));
+        $this->assertEquals($branch2->id, \App\Support\BranchContext::currentBranchId($adminLocked));
+
+        $this->actingAs($adminLocked)->post(route('branches.switch'), ['branch_id' => $branch1->id])
+            ->assertStatus(403);
+
+        $this->actingAs($adminLocked)->get(route('dashboard'))
+            ->assertStatus(200)
+            ->assertSee('Cabang Medan')
+            ->assertDontSee('Pilih Cabang Aktif');
+
+        // 2. All-Branches Admin (branch_id = null) CAN switch branch
+        $this->assertTrue(\App\Support\BranchContext::canSwitchBranch($adminAll));
+        $this->actingAs($adminAll)->post(route('branches.switch'), ['branch_id' => $branch2->id])
+            ->assertRedirect();
+        $this->actingAs($adminAll)->get(route('dashboard'))
+            ->assertStatus(200)
+            ->assertSee('Pilih Cabang Aktif');
+    }
 }
 
 

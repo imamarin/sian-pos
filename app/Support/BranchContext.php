@@ -19,11 +19,18 @@ class BranchContext
             return false;
         }
 
-        if ($user->isSuperAdmin() || $user->hasRole('owner') || $user->hasPermission('branches.manage')) {
-            return true;
+        // Jika pengguna ditempatkan pada 1 cabang spesifik (bukan "Semua Cabang"),
+        // maka aksesnya terkunci ke cabang penempatannya dan tidak bisa berpindah cabang.
+        if (!is_null($user->branch_id)) {
+            return false;
         }
 
-        return is_null($user->branch_id);
+        // Hanya pengguna dengan penempatan "Semua Cabang" (branch_id = null) yang memiliki hak akses
+        // Super Admin / Owner / Admin / branches.manage yang boleh berpindah cabang.
+        return $user->isSuperAdmin()
+            || $user->hasRole('owner')
+            || $user->hasRole('admin')
+            || $user->hasPermission('branches.manage');
     }
 
     /**
