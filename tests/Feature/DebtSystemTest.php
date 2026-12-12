@@ -1981,6 +1981,18 @@ class DebtSystemTest extends TestCase
 
         $voucher = \App\Models\Voucher::where('code', 'KOPI20')->firstOrFail();
 
+        // 1b. POS page renders Voucher popup trigger & available vouchers endpoint lists KOPI20
+        $this->actingAs($admin)->get(route('pos.index'))
+            ->assertStatus(200)
+            ->assertSee('Pilih / Scan Voucher')
+            ->assertSee('voucherModal')
+            ->assertDontSee('Atur Diskon Produk');
+
+        $this->actingAs($admin)->getJson(route('pos.vouchers.available'))
+            ->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonFragment(['code' => 'KOPI20']);
+
         // 2. Validate via POS endpoint (2 x prodA = 60.000 eligible -> 20% = 12.000; prodB 20.000 NOT discounted)
         $valRes = $this->actingAs($admin)->postJson(route('pos.vouchers.validate'), [
             'code' => 'kopi20',

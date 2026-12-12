@@ -366,24 +366,26 @@
                         </div>
                     </div>
 
-                    <!-- Voucher / Kupon Belanja -->
+                    <!-- Voucher / Kupon Belanja (Tombol Popup Modal) -->
                     <div class="mb-1 small">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="text-muted"><i class="bi bi-ticket-perforated text-primary me-1"></i>Voucher:</span>
-                            <div class="input-group input-group-sm" style="width: 200px;">
-                                <input type="text" id="inputVoucherCode" class="form-control form-control-sm font-monospace text-uppercase" placeholder="Kode / scan..." onkeydown="if(event.key==='Enter'){event.preventDefault();applyVoucherCode(false);}">
-                                <button type="button" id="btnApplyVoucher" class="btn btn-outline-primary px-2" onclick="applyVoucherCode(false)" title="Terapkan Voucher">
-                                    Pakai
-                                </button>
-                            </div>
+                            <button type="button" id="btnOpenVoucherModal" class="btn btn-outline-primary btn-sm rounded-3 fw-semibold d-flex align-items-center justify-content-center gap-1" style="width: 200px;" onclick="openVoucherModal()">
+                                <i class="bi bi-ticket-perforated-fill"></i>
+                                <span id="btnOpenVoucherLabel">Pilih / Scan Voucher</span>
+                            </button>
                         </div>
                         <div id="appliedVoucherBadge" class="d-none mt-1 px-2 py-1 rounded-2 bg-success-subtle text-success border border-success-subtle d-flex justify-content-between align-items-center" style="font-size: 0.75rem;">
                             <span class="text-truncate me-1" id="appliedVoucherText"></span>
-                            <button type="button" class="btn btn-link btn-sm text-danger p-0 lh-1" onclick="removeAppliedVoucher()" title="Hapus Voucher">
-                                <i class="bi bi-x-circle-fill"></i>
-                            </button>
+                            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                <button type="button" class="btn btn-link btn-sm text-primary p-0 lh-1 text-decoration-none" style="font-size: 0.72rem;" onclick="openVoucherModal()" title="Ganti Voucher">
+                                    Ganti
+                                </button>
+                                <button type="button" class="btn btn-link btn-sm text-danger p-0 lh-1" onclick="removeAppliedVoucher()" title="Hapus Voucher">
+                                    <i class="bi bi-x-circle-fill"></i>
+                                </button>
+                            </div>
                         </div>
-                        <div id="voucherFeedbackText" class="d-none mt-1 text-danger" style="font-size: 0.72rem;"></div>
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center mb-2 small">
@@ -648,6 +650,56 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL PILIH / INPUT KODE VOUCHER -->
+<div class="modal fade" id="voucherModal" tabindex="-1" aria-labelledby="voucherModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="voucherModalLabel">
+                        <i class="bi bi-ticket-perforated-fill text-primary me-1"></i> Pilih atau Input Kode Voucher
+                    </h6>
+                    <small class="text-muted">Ketik/scan barcode kupon atau pilih dari daftar voucher aktif</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Input Kode Manual / Scan Barcode -->
+                <div class="p-3 rounded-3 bg-light border mb-3">
+                    <label for="modalVoucherCodeInput" class="form-label small fw-semibold mb-1">
+                        <i class="bi bi-upc-scan text-primary me-1"></i> Input Kode / Scan Barcode Voucher
+                    </label>
+                    <div class="input-group">
+                        <input type="text" id="modalVoucherCodeInput" class="form-control font-monospace text-uppercase fw-bold" placeholder="Ketik atau scan kode kupon..." onkeydown="if(event.key==='Enter'){event.preventDefault();applyVoucherCode(false);}">
+                        <button type="button" id="btnApplyVoucherModal" class="btn btn-primary fw-semibold px-3" onclick="applyVoucherCode(false)">
+                            <i class="bi bi-check2-circle me-1"></i> Terapkan
+                        </button>
+                    </div>
+                    <div id="modalVoucherError" class="alert alert-danger py-2 px-3 small mt-2 mb-0 d-none"></div>
+                </div>
+
+                <!-- Pilihan Voucher Aktif Tersedia -->
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                    <span class="small fw-bold text-secondary text-uppercase">Pilihan Voucher Tersedia</span>
+                    <input type="text" id="voucherListSearchInput" class="form-control form-control-sm" style="max-width: 210px;" placeholder="Cari voucher..." oninput="filterAvailableVouchers()">
+                </div>
+
+                <div id="availableVouchersList" class="d-flex flex-column gap-2" style="max-height: 320px; overflow-y: auto;">
+                    <div class="text-center py-4 text-muted small">
+                        <span class="spinner-border spinner-border-sm me-1"></span> Memuat daftar voucher aktif...
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top py-2 d-flex justify-content-between">
+                <button type="button" id="btnModalRemoveVoucher" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none" onclick="removeAppliedVoucher(); bootstrap.Modal.getOrCreateInstance(document.getElementById('voucherModal')).hide();">
+                    <i class="bi bi-trash me-1"></i> Lepas Voucher Aktif
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-3 ms-auto" data-bs-dismiss="modal">Tutup</button>
             </div>
         </div>
     </div>
@@ -1448,10 +1500,7 @@
                             ${item.name} ${memberBadge} ${customBadge} ${discountBadge}
                         </div>
                         <div class="d-flex align-items-center gap-1">
-                            <button type="button" class="btn btn-sm btn-link ${lineDiscount > 0 ? 'text-danger' : 'text-secondary'} p-0 text-decoration-none" onclick="openCustomItemModal(${idx}, 'discount')" title="Atur Diskon Produk">
-                                <i class="bi bi-tag-fill fs-6"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-link text-primary p-0 text-decoration-none ms-1" onclick="openCustomItemModal(${idx})" title="Sesuaikan Harga / Beli Nominal">
+                            <button type="button" class="btn btn-sm btn-link text-primary p-0 text-decoration-none" onclick="openCustomItemModal(${idx})" title="Sesuaikan Harga, Diskon & Kuantitas">
                                 <i class="bi bi-pencil-square fs-6"></i>
                             </button>
                             <button type="button" class="btn btn-sm text-danger p-0 ms-1" onclick="removeItem(${idx})" title="Hapus item">
@@ -1516,32 +1565,165 @@
         }, 250);
     }
 
+    let availablePosVouchers = [];
+
+    function escapeVoucherHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str ?? '';
+        return div.innerHTML;
+    }
+
+    function openVoucherModal() {
+        const modalEl = document.getElementById('voucherModal');
+        const codeInput = document.getElementById('modalVoucherCodeInput');
+        const errBox = document.getElementById('modalVoucherError');
+        const searchInput = document.getElementById('voucherListSearchInput');
+        const btnRemove = document.getElementById('btnModalRemoveVoucher');
+
+        if (codeInput) codeInput.value = appliedVoucher ? appliedVoucher.code : '';
+        if (searchInput) searchInput.value = '';
+        if (errBox) {
+            errBox.classList.add('d-none');
+            errBox.textContent = '';
+        }
+        if (btnRemove) {
+            btnRemove.classList.toggle('d-none', !appliedVoucher);
+        }
+
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        loadAvailableVouchers();
+        setTimeout(() => {
+            if (codeInput) {
+                codeInput.focus();
+                codeInput.select();
+            }
+        }, 250);
+    }
+
+    async function loadAvailableVouchers() {
+        const container = document.getElementById('availableVouchersList');
+        if (!container) return;
+
+        container.innerHTML = '<div class="text-center py-4 text-muted small"><span class="spinner-border spinner-border-sm me-1"></span> Memuat daftar voucher aktif...</div>';
+
+        try {
+            const response = await fetch(@json(route('pos.vouchers.available')), {
+                headers: { 'Accept': 'application/json' }
+            });
+            const res = await response.json();
+            if (!response.ok || !res.success) {
+                throw new Error('Gagal memuat daftar voucher.');
+            }
+            availablePosVouchers = res.data || [];
+            renderAvailableVouchersList(availablePosVouchers);
+        } catch (err) {
+            container.innerHTML = '<div class="text-center py-4 text-danger small">Gagal memuat daftar voucher aktif. Anda tetap bisa mengetik atau scan kode di atas.</div>';
+        }
+    }
+
+    function filterAvailableVouchers() {
+        const q = (document.getElementById('voucherListSearchInput')?.value || '').trim().toLowerCase();
+        if (!q) {
+            renderAvailableVouchersList(availablePosVouchers);
+            return;
+        }
+        const filtered = availablePosVouchers.filter(v =>
+            (v.code || '').toLowerCase().includes(q) ||
+            (v.name || '').toLowerCase().includes(q) ||
+            (v.target_summary || '').toLowerCase().includes(q)
+        );
+        renderAvailableVouchersList(filtered);
+    }
+
+    function renderAvailableVouchersList(list) {
+        const container = document.getElementById('availableVouchersList');
+        if (!container) return;
+
+        if (!list || list.length === 0) {
+            container.innerHTML = `
+                <div class="text-center py-4 text-muted small border rounded-3 bg-light">
+                    <i class="bi bi-ticket-perforated fs-3 d-block mb-1 text-secondary"></i>
+                    Tidak ada voucher aktif yang tersedia untuk cabang ini.
+                </div>
+            `;
+            return;
+        }
+
+        container.innerHTML = list.map(v => {
+            const isApplied = appliedVoucher && appliedVoucher.code === v.code;
+            const valueColor = v.type === 'free_item' ? 'text-success' : 'text-primary';
+            const minPurchaseHtml = v.min_purchase > 0
+                ? `<span class="me-2"><i class="bi bi-bag-check me-1"></i>Min. Rp ${new Intl.NumberFormat('id-ID').format(v.min_purchase)}</span>`
+                : '';
+            const quotaHtml = v.remaining_quota !== null
+                ? `<span class="me-2"><i class="bi bi-stack me-1"></i>Sisa: ${v.remaining_quota}</span>`
+                : '';
+            const expHtml = v.valid_until
+                ? `<span><i class="bi bi-clock me-1"></i>s/d ${escapeVoucherHtml(v.valid_until)}</span>`
+                : '';
+
+            return `
+                <div class="p-3 rounded-3 border ${isApplied ? 'border-success bg-success-subtle bg-opacity-25' : 'bg-white'} d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                            <span class="badge bg-light text-primary border font-monospace">${escapeVoucherHtml(v.code)}</span>
+                            <span class="fw-bold small ${valueColor}">${escapeVoucherHtml(v.value_display)}</span>
+                        </div>
+                        <div class="fw-semibold text-dark small text-truncate">${escapeVoucherHtml(v.name)}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">
+                            <div>${escapeVoucherHtml(v.target_summary)} &bull; ${escapeVoucherHtml(v.member_label)}</div>
+                            <div>${minPurchaseHtml}${quotaHtml}${expHtml}</div>
+                        </div>
+                    </div>
+                    <div class="flex-shrink-0">
+                        ${isApplied
+                            ? `<span class="badge bg-success rounded-pill px-3 py-2"><i class="bi bi-check-lg me-1"></i>Dipakai</span>`
+                            : `<button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold" onclick="applyVoucherCode(false, '${escapeVoucherHtml(v.code)}')">Pakai</button>`
+                        }
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
     function removeAppliedVoucher(silent = false) {
         appliedVoucher = null;
         const badge = document.getElementById('appliedVoucherBadge');
-        const feedback = document.getElementById('voucherFeedbackText');
-        const input = document.getElementById('inputVoucherCode');
+        const errBox = document.getElementById('modalVoucherError');
+        const input = document.getElementById('modalVoucherCodeInput');
+        const btnLabel = document.getElementById('btnOpenVoucherLabel');
         if (badge) badge.classList.add('d-none');
-        if (feedback) {
-            feedback.classList.add('d-none');
-            feedback.textContent = '';
+        if (errBox) {
+            errBox.classList.add('d-none');
+            errBox.textContent = '';
         }
         if (input && !silent) input.value = '';
+        if (btnLabel) btnLabel.textContent = 'Pilih / Scan Voucher';
         renderCartSummary();
     }
 
-    async function applyVoucherCode(silent = false) {
-        const input = document.getElementById('inputVoucherCode');
-        const btn = document.getElementById('btnApplyVoucher');
-        const feedback = document.getElementById('voucherFeedbackText');
+    async function applyVoucherCode(silent = false, overrideCode = null) {
+        const input = document.getElementById('modalVoucherCodeInput');
+        const btn = document.getElementById('btnApplyVoucherModal');
+        const errBox = document.getElementById('modalVoucherError');
         const badge = document.getElementById('appliedVoucherBadge');
         const badgeText = document.getElementById('appliedVoucherText');
+        const btnLabel = document.getElementById('btnOpenVoucherLabel');
 
-        const code = (silent && appliedVoucher ? appliedVoucher.code : (input ? input.value : '')).trim().toUpperCase();
+        let rawCode = '';
+        if (overrideCode !== null) {
+            rawCode = overrideCode;
+        } else if (silent && appliedVoucher) {
+            rawCode = appliedVoucher.code;
+        } else if (input) {
+            rawCode = input.value;
+        }
+
+        const code = String(rawCode || '').trim().toUpperCase();
         if (!code) {
-            if (!silent) {
-                feedback.textContent = 'Masukkan atau scan kode voucher terlebih dahulu.';
-                feedback.classList.remove('d-none');
+            if (!silent && errBox) {
+                errBox.textContent = 'Masukkan atau scan kode voucher terlebih dahulu.';
+                errBox.classList.remove('d-none');
             }
             return;
         }
@@ -1555,7 +1737,7 @@
         const manualDiscount = getCartManualDiscount(subtotal);
 
         if (btn && !silent) btn.disabled = true;
-        if (feedback) feedback.classList.add('d-none');
+        if (errBox && !silent) errBox.classList.add('d-none');
 
         try {
             const response = await fetch(@json(route('pos.vouchers.validate')), {
@@ -1588,9 +1770,9 @@
                     if (typeof showPosToast === 'function') {
                         showPosToast(`Voucher ${prevCode} dilepas: ${res.message || 'Syarat tidak terpenuhi.'}`);
                     }
-                } else if (feedback) {
-                    feedback.textContent = res.message || 'Voucher tidak valid.';
-                    feedback.classList.remove('d-none');
+                } else if (errBox) {
+                    errBox.textContent = res.message || 'Voucher tidak valid.';
+                    errBox.classList.remove('d-none');
                 }
                 return;
             }
@@ -1627,7 +1809,7 @@
                 if (typeof showPosToast === 'function') {
                     showPosToast(`Produk gratis "${sp.name}" (${qtyToAdd} ${sp.unit}) otomatis ditambahkan ke keranjang!`);
                 }
-                await applyVoucherCode(false);
+                await applyVoucherCode(false, res.voucher.code);
                 return;
             }
 
@@ -1640,20 +1822,27 @@
             };
 
             if (input) input.value = appliedVoucher.code;
+            if (btnLabel) btnLabel.textContent = appliedVoucher.code;
             if (badge && badgeText) {
-                badgeText.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i><strong>${appliedVoucher.code}</strong> (-Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_amount)})`;
+                badgeText.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i><strong>${escapeVoucherHtml(appliedVoucher.code)}</strong> (-Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_amount)})`;
                 badge.classList.remove('d-none');
             }
 
             renderCartSummary();
 
-            if (!silent && typeof showPosToast === 'function') {
-                showPosToast(`Voucher ${appliedVoucher.code} berhasil diterapkan (-Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_amount)})!`);
+            if (!silent) {
+                const modalEl = document.getElementById('voucherModal');
+                if (modalEl) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                }
+                if (typeof showPosToast === 'function') {
+                    showPosToast(`Voucher ${appliedVoucher.code} berhasil diterapkan (-Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_amount)})!`);
+                }
             }
         } catch (e) {
-            if (!silent && feedback) {
-                feedback.textContent = 'Gagal memvalidasi voucher. Periksa koneksi.';
-                feedback.classList.remove('d-none');
+            if (!silent && errBox) {
+                errBox.textContent = 'Gagal memvalidasi voucher. Periksa koneksi.';
+                errBox.classList.remove('d-none');
             }
         } finally {
             if (btn && !silent) btn.disabled = false;

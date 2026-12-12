@@ -54,6 +54,7 @@ Route::middleware('auth')->group(function () {
     Route::prefix('pos')->name('pos.')->middleware('permission:pos.access')->group(function () {
         Route::get('/', [PosController::class, 'index'])->name('index');
         Route::get('/search-product', [PosController::class, 'searchProduct'])->name('search');
+        Route::get('/vouchers/available', [VoucherController::class, 'availableForPos'])->name('vouchers.available');
         Route::post('/vouchers/validate', [VoucherController::class, 'validateForPos'])->name('vouchers.validate');
         Route::post('/checkout', [PosController::class, 'checkout'])->name('checkout');
     });

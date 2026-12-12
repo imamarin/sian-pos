@@ -286,6 +286,82 @@ class VoucherController extends Controller
     }
 
     /**
+     * Endpoint AJAX untuk mengambil daftar voucher aktif yang tersedia di cabang kasir saat ini (untuk modal POS).
+     */
+    public function availableForPos(Request $request)
+    {
+        $branchId = BranchContext::operationalBranchId();
+        $now = Carbon::now();
+
+        $query = Voucher::with(['branch', 'targets.category', 'targets.product'])
+            ->where('status', true)
+            ->where(function ($q) use ($now) {
+                $q->whereNull('valid_from')->orWhere('valid_from', '<=', $now);
+            })
+            ->where(function ($q) use ($now) {
+                $q->whereNull('valid_until')->orWhere('valid_until', '>=', $now);
+            })
+            ->where(function ($q) {
+                $q->whereNull('usage_limit')->orWhereColumn('used_count', '<', 'usage_limit');
+            });
+
+        if ($branchId !== null) {
+            $query->where(function ($q) use ($branchId) {
+                $q->whereNull('branch_id')->orWhere('branch_id', $branchId);
+            });
+        }
+
+        if ($search = trim((string) $request->input('q'))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('code', 'like', "%{$search}%")
+                  ->orWhere('name', 'like', "%{$search}%");
+            });
+        }
+
+        $vouchers = $query->latest('id')->limit(50)->get()->map(function (Voucher $v) {
+            $targetSummary = 'Semua Produk';
+            if ($v->scope_type === 'category') {
+                $names = $v->targets->map(fn ($t) => $t->category?->name)->filter()->unique()->values()->all();
+                $targetSummary = 'Kategori: ' . (!empty($names) ? implode(', ', $names) : 'Tertentu');
+            } elseif ($v->scope_type === 'product') {
+                $names = $v->targets->map(fn ($t) => $t->product_name ?: $t->product?->name ?: $t->product_sku)->filter()->unique()->values()->all();
+                $targetSummary = 'Produk: ' . (!empty($names) ? implode(', ', array_slice($names, 0, 3)) . (count($names) > 3 ? ' +' . (count($names) - 3) . ' lainnya' : '') : 'Tertentu');
+            }
+
+            $memberLabel = 'Umum & Member';
+            if ($v->member_level) {
+                $memberLabel = 'Khusus ' . strtoupper($v->member_level);
+            } elseif ($v->member_only) {
+                $memberLabel = 'Khusus Member';
+            }
+
+            return [
+                'id' => $v->id,
+                'code' => $v->code,
+                'name' => $v->name,
+                'type' => $v->type,
+                'type_label' => $v->type_label,
+                'value_display' => $v->value_display,
+                'scope_type' => $v->scope_type,
+                'scope_label' => $v->scope_label,
+                'target_summary' => $targetSummary,
+                'min_purchase' => (float) $v->min_purchase,
+                'usage_limit' => $v->usage_limit,
+                'used_count' => (int) $v->used_count,
+                'remaining_quota' => $v->remaining_quota,
+                'member_label' => $memberLabel,
+                'valid_until' => $v->valid_until ? $v->valid_until->format('d/m/Y H:i') : null,
+                'branch_name' => $v->branch?->name ?? 'Semua Cabang',
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'data' => $vouchers,
+        ]);
+    }
+
+    /**
      * Endpoint AJAX untuk Kasir (POS) mengecek & menerapkan kode voucher.
      */
     public function validateForPos(Request $request)
