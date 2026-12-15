@@ -1981,11 +1981,12 @@ class DebtSystemTest extends TestCase
 
         $voucher = \App\Models\Voucher::where('code', 'KOPI20')->firstOrFail();
 
-        // 1b. POS page renders Voucher popup trigger & available vouchers endpoint lists KOPI20
+        // 1b. POS page renders Voucher popup trigger, Full Screen button & available vouchers endpoint lists KOPI20
         $this->actingAs($admin)->get(route('pos.index'))
             ->assertStatus(200)
             ->assertSee('Pilih / Scan Voucher')
             ->assertSee('voucherModal')
+            ->assertSee('btnTogglePosFullscreen')
             ->assertDontSee('Atur Diskon Produk');
 
         $this->actingAs($admin)->getJson(route('pos.vouchers.available'))
@@ -2260,6 +2261,57 @@ class DebtSystemTest extends TestCase
         $this->actingAs($adminAll)->get(route('dashboard'))
             ->assertStatus(200)
             ->assertSee('Pilih Cabang Aktif');
+    }
+
+    public function test_bulk_delete_products_selected_and_select_all_matching(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+
+        // 1. Products index renders Select All & Bulk Delete UI cleanly
+        $this->actingAs($admin)->get(route('products.index'))
+            ->assertStatus(200)
+            ->assertSee('btnDeleteSelectedProducts')
+            ->assertSee('selectAllProducts');
+
+        $products = Product::take(3)->get();
+        $this->assertCount(3, $products);
+
+        // 2. Kasir (without products.manage) cannot bulk delete
+        $this->actingAs($kasir)->delete(route('products.bulk-destroy'), [
+            'product_ids' => [$products[0]->id],
+        ])->assertStatus(403);
+
+        // 3. Bulk delete 2 selected products
+        $this->actingAs($admin)->delete(route('products.bulk-destroy'), [
+            'product_ids' => [$products[0]->id, $products[1]->id],
+        ])->assertRedirect(route('products.index'));
+
+        $this->assertSoftDeleted('products', ['id' => $products[0]->id]);
+        $this->assertSoftDeleted('products', ['id' => $products[1]->id]);
+        $this->assertNotSoftDeleted('products', ['id' => $products[2]->id]);
+        $this->assertDatabaseHas('activity_logs', [
+            'module' => 'product',
+            'action' => 'deleted',
+            'description' => 'Menghapus 2 produk secara massal',
+        ]);
+
+        // 4. Select-all matching specific category only deletes products in that category
+        $targetCategoryId = $products[2]->category_id;
+        $otherCategory = \App\Models\Category::where('id', '!=', $targetCategoryId)->first();
+        $otherCatProductCountBefore = $otherCategory
+            ? Product::where('category_id', $otherCategory->id)->count()
+            : 0;
+
+        $this->actingAs($admin)->delete(route('products.bulk-destroy'), [
+            'select_all_matching' => 1,
+            'category_id' => $targetCategoryId,
+        ])->assertRedirect(route('products.index'));
+
+        $this->assertEquals(0, Product::where('category_id', $targetCategoryId)->count());
+        if ($otherCategory) {
+            $this->assertEquals($otherCatProductCountBefore, Product::where('category_id', $otherCategory->id)->count());
+        }
     }
 }
 

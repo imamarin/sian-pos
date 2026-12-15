@@ -99,6 +99,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/products', [ProductController::class, 'index'])->name('products.index');
     });
     Route::middleware('permission:products.manage')->group(function () {
+        Route::delete('/products/bulk-destroy', [ProductController::class, 'bulkDestroy'])->name('products.bulk-destroy');
         Route::resource('products', ProductController::class)->except(['index', 'show']);
         Route::resource('categories', CategoryController::class);
         Route::resource('units', UnitController::class);

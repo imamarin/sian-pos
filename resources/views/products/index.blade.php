@@ -10,6 +10,11 @@
             <p class="text-muted small mb-0">Kelola informasi produk, penetapan harga jual, SKU, barcode, dan batas stok minimum</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            @if(auth()->user()->hasPermission('products.manage'))
+                <button type="button" id="btnDeleteSelectedProducts" class="btn btn-danger btn-sm rounded-pill px-3 d-none align-items-center gap-1 shadow-sm" onclick="submitSelectedDelete()">
+                    <i class="bi bi-trash-fill"></i> Hapus Terpilih (<span id="selectedDeleteCount">0</span>)
+                </button>
+            @endif
             <button type="button" id="btnPrintSelectedBarcode" class="btn btn-dark btn-sm rounded-pill px-3 d-none align-items-center gap-1 shadow-sm" onclick="submitSelectedBarcodes()">
                 <i class="bi bi-upc-scan"></i> Cetak Barcode Terpilih (<span id="selectedCount">0</span>)
             </button>
@@ -66,8 +71,44 @@
         </form>
     </div>
 
-    <!-- Form tersembunyi untuk cetak barcode massal -->
+    <!-- Form tersembunyi untuk cetak barcode massal & hapus produk massal -->
     <form id="bulkBarcodeForm" action="{{ route('products.barcode') }}" method="GET" class="d-none"></form>
+    <form id="bulkDeleteForm" action="{{ route('products.bulk-destroy') }}" method="POST" class="d-none">
+        @csrf
+        @method('DELETE')
+    </form>
+
+    <!-- Banner Aksi Massal (muncul saat ada item terpilih) -->
+    <div id="bulkActionBanner" class="alert alert-primary border border-primary-subtle rounded-3 py-2 px-3 mb-3 d-none d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+        <div>
+            <i class="bi bi-check2-square me-1"></i>
+            <strong id="bulkBannerText">0 produk dipilih</strong>
+            @if($products->total() > $products->count())
+                <span id="selectAllPagesPrompt" class="d-none ms-2">
+                    &bull;
+                    <button type="button" class="btn btn-link btn-sm p-0 fw-bold text-decoration-underline align-baseline" onclick="toggleSelectAllPages(true)">
+                        Pilih semua {{ $products->total() }} produk di semua halaman?
+                    </button>
+                </span>
+                <span id="allPagesSelectedNotice" class="d-none ms-2 text-primary-emphasis">
+                    &bull; Semua <strong>{{ $products->total() }}</strong> produk sesuai filter aktif terpilih.
+                    <button type="button" class="btn btn-link btn-sm p-0 fw-semibold text-decoration-underline align-baseline ms-1" onclick="toggleSelectAllPages(false)">
+                        Hanya halaman ini
+                    </button>
+                </span>
+            @endif
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-light border rounded-pill px-3" onclick="clearProductSelection()">
+                Batal Pilih
+            </button>
+            @if(auth()->user()->hasPermission('products.manage'))
+                <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold" onclick="submitSelectedDelete()">
+                    <i class="bi bi-trash-fill me-1"></i> Hapus (<span id="bannerDeleteCount">0</span>)
+                </button>
+            @endif
+        </div>
+    </div>
 
     <!-- Products Data Table -->
     <div class="card card-custom">
@@ -212,28 +253,103 @@
     </div>
 </div>
 
+@php
+    $activeFilterParams = request()->only(['search', 'category_id', 'unit_id', 'status', 'stock_status']);
+@endphp
+
 @push('scripts')
 <script>
     const selectAllCheckbox = document.getElementById('selectAllProducts');
-    const productCheckboxes = document.querySelectorAll('.product-checkbox');
+    const productCheckboxes = Array.from(document.querySelectorAll('.product-checkbox'));
     const btnPrintSelected = document.getElementById('btnPrintSelectedBarcode');
+    const btnDeleteSelected = document.getElementById('btnDeleteSelectedProducts');
     const selectedCountSpan = document.getElementById('selectedCount');
+    const selectedDeleteCountSpan = document.getElementById('selectedDeleteCount');
+    const bannerDeleteCountSpan = document.getElementById('bannerDeleteCount');
+    const bulkActionBanner = document.getElementById('bulkActionBanner');
+    const bulkBannerText = document.getElementById('bulkBannerText');
+    const selectAllPagesPrompt = document.getElementById('selectAllPagesPrompt');
+    const allPagesSelectedNotice = document.getElementById('allPagesSelectedNotice');
     const bulkForm = document.getElementById('bulkBarcodeForm');
+    const bulkDeleteForm = document.getElementById('bulkDeleteForm');
+
+    const totalMatchingProducts = {{ (int) $products->total() }};
+    const currentPageProductsCount = {{ (int) $products->count() }};
+    const activeFilterParams = @json($activeFilterParams);
+    let selectAllMatchingPages = false;
 
     function updateSelectedCount() {
-        const checked = document.querySelectorAll('.product-checkbox:checked');
-        selectedCountSpan.textContent = checked.length;
-        if (checked.length > 0) {
-            btnPrintSelected.classList.remove('d-none');
-            btnPrintSelected.classList.add('d-flex');
-        } else {
-            btnPrintSelected.classList.add('d-none');
-            btnPrintSelected.classList.remove('d-flex');
+        const checked = productCheckboxes.filter(cb => cb.checked);
+        const countOnPage = checked.length;
+
+        // Highlight baris yang dipilih
+        productCheckboxes.forEach(cb => {
+            const tr = cb.closest('tr');
+            if (tr) tr.classList.toggle('table-active', cb.checked);
+        });
+
+        // Sinkronkan status checkbox Select All (checked / indeterminate)
+        if (selectAllCheckbox) {
+            if (countOnPage === 0) {
+                selectAllCheckbox.checked = false;
+                selectAllCheckbox.indeterminate = false;
+                selectAllMatchingPages = false;
+            } else if (countOnPage === currentPageProductsCount && currentPageProductsCount > 0) {
+                selectAllCheckbox.checked = true;
+                selectAllCheckbox.indeterminate = false;
+            } else {
+                selectAllCheckbox.checked = false;
+                selectAllCheckbox.indeterminate = true;
+                selectAllMatchingPages = false;
+            }
         }
+
+        const effectiveDeleteCount = selectAllMatchingPages ? totalMatchingProducts : countOnPage;
+
+        if (selectedCountSpan) selectedCountSpan.textContent = countOnPage;
+        if (selectedDeleteCountSpan) selectedDeleteCountSpan.textContent = effectiveDeleteCount;
+        if (bannerDeleteCountSpan) bannerDeleteCountSpan.textContent = effectiveDeleteCount;
+
+        const hasSelection = countOnPage > 0;
+
+        if (btnPrintSelected) {
+            btnPrintSelected.classList.toggle('d-none', !hasSelection);
+            btnPrintSelected.classList.toggle('d-flex', hasSelection);
+        }
+        if (btnDeleteSelected) {
+            btnDeleteSelected.classList.toggle('d-none', !hasSelection);
+            btnDeleteSelected.classList.toggle('d-flex', hasSelection);
+        }
+        if (bulkActionBanner) {
+            bulkActionBanner.classList.toggle('d-none', !hasSelection);
+            if (bulkBannerText) {
+                bulkBannerText.textContent = selectAllMatchingPages
+                    ? `${totalMatchingProducts} produk dipilih (semua halaman)`
+                    : `${countOnPage} produk dipilih`;
+            }
+        }
+
+        if (selectAllPagesPrompt && allPagesSelectedNotice) {
+            const allOnPageChecked = countOnPage === currentPageProductsCount && totalMatchingProducts > currentPageProductsCount;
+            selectAllPagesPrompt.classList.toggle('d-none', !allOnPageChecked || selectAllMatchingPages);
+            allPagesSelectedNotice.classList.toggle('d-none', !selectAllMatchingPages);
+        }
+    }
+
+    function toggleSelectAllPages(enable) {
+        selectAllMatchingPages = Boolean(enable);
+        updateSelectedCount();
+    }
+
+    function clearProductSelection() {
+        selectAllMatchingPages = false;
+        productCheckboxes.forEach(cb => cb.checked = false);
+        updateSelectedCount();
     }
 
     if (selectAllCheckbox) {
         selectAllCheckbox.addEventListener('change', function () {
+            selectAllMatchingPages = false;
             productCheckboxes.forEach(cb => {
                 cb.checked = selectAllCheckbox.checked;
             });
@@ -246,7 +362,7 @@
     });
 
     function submitSelectedBarcodes() {
-        const checked = document.querySelectorAll('.product-checkbox:checked');
+        const checked = productCheckboxes.filter(cb => cb.checked);
         if (checked.length === 0) return;
 
         bulkForm.innerHTML = '';
@@ -258,6 +374,43 @@
             bulkForm.appendChild(input);
         });
         bulkForm.submit();
+    }
+
+    function submitSelectedDelete() {
+        const checked = productCheckboxes.filter(cb => cb.checked);
+        if (checked.length === 0 && !selectAllMatchingPages) return;
+
+        const targetCount = selectAllMatchingPages ? totalMatchingProducts : checked.length;
+        const msg = selectAllMatchingPages
+            ? `Yakin ingin menghapus SEMUA ${targetCount} produk yang sesuai filter di semua halaman?`
+            : `Yakin ingin menghapus ${targetCount} produk terpilih?`;
+
+        if (!confirm(msg)) return;
+
+        // Bersihkan input dinamis sebelumnya, pertahankan _token dan _method
+        bulkDeleteForm.querySelectorAll('.bulk-dyn-input').forEach(el => el.remove());
+
+        const addHidden = (name, value) => {
+            const inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.className = 'bulk-dyn-input';
+            inp.name = name;
+            inp.value = value;
+            bulkDeleteForm.appendChild(inp);
+        };
+
+        if (selectAllMatchingPages) {
+            addHidden('select_all_matching', '1');
+            Object.entries(activeFilterParams || {}).forEach(([k, v]) => {
+                if (v !== null && v !== undefined && v !== '') {
+                    addHidden(k, v);
+                }
+            });
+        } else {
+            checked.forEach(cb => addHidden('product_ids[]', cb.value));
+        }
+
+        bulkDeleteForm.submit();
     }
 </script>
 @endpush

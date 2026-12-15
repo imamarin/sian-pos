@@ -5,6 +5,10 @@
 @section('main-class', 'p-2 p-md-3 flex-grow-1 d-flex flex-column min-vh-0')
 
 @section('navbar-actions')
+    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill d-flex align-items-center gap-1 fw-semibold px-3" onclick="togglePosFullscreen()" id="btnTogglePosFullscreen" title="Mode Layar Penuh (Full Screen)">
+        <i class="bi bi-arrows-fullscreen" id="posFullscreenIcon"></i>
+        <span class="d-none d-md-inline" id="posFullscreenLabel">Full Screen</span>
+    </button>
     <button type="button" class="btn btn-outline-warning btn-sm rounded-pill d-flex align-items-center gap-2 fw-semibold px-3" onclick="openHeldTransactionsModal()" id="btnNavHoldList" title="Buka Daftar Transaksi Ditahan (F8)">
         <i class="bi bi-clock-history"></i>
         <span class="d-none d-md-inline">Hold Transaksi</span>
@@ -3341,5 +3345,58 @@
 
     // Initialize Hold badge count on page load
     updateHoldBadge();
+
+    // ==========================================
+    // FITUR FULL SCREEN POS KASIR
+    // ==========================================
+    function getFullscreenElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement || null;
+    }
+
+    function updatePosFullscreenButton() {
+        const isFs = Boolean(getFullscreenElement());
+        const btn = document.getElementById('btnTogglePosFullscreen');
+        const icon = document.getElementById('posFullscreenIcon');
+        const label = document.getElementById('posFullscreenLabel');
+        if (!btn) return;
+
+        if (isFs) {
+            btn.classList.remove('btn-outline-primary');
+            btn.classList.add('btn-primary', 'text-white');
+            btn.title = 'Keluar dari Layar Penuh (Esc)';
+            if (icon) icon.className = 'bi bi-fullscreen-exit';
+            if (label) label.textContent = 'Keluar Full Screen';
+            document.body.classList.add('sidebar-collapsed');
+        } else {
+            btn.classList.remove('btn-primary', 'text-white');
+            btn.classList.add('btn-outline-primary');
+            btn.title = 'Mode Layar Penuh (Full Screen)';
+            if (icon) icon.className = 'bi bi-arrows-fullscreen';
+            if (label) label.textContent = 'Full Screen';
+        }
+    }
+
+    function togglePosFullscreen() {
+        const docEl = document.documentElement;
+        if (!getFullscreenElement()) {
+            const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen || docEl.msRequestFullscreen;
+            if (req) {
+                Promise.resolve(req.call(docEl)).catch(() => {
+                    if (typeof showPosToast === 'function') {
+                        showPosToast('Browser tidak mengizinkan mode Full Screen otomatis.');
+                    }
+                });
+            }
+        } else {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+            if (exit) {
+                Promise.resolve(exit.call(document)).catch(() => {});
+            }
+        }
+    }
+
+    ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange'].forEach(evt => {
+        document.addEventListener(evt, updatePosFullscreenButton);
+    });
 </script>
 @endpush

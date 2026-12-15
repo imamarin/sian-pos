@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Models\Unit;
 use App\Services\BarcodeService;
 use App\Services\StockService;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -149,6 +150,78 @@ class ProductController extends Controller
     {
         $product->delete();
         return redirect()->route('products.index')->with('success', 'Produk berhasil dinonaktifkan/dihapus.');
+    }
+
+    public function bulkDestroy(Request $request)
+    {
+        $selectAllMatching = $request->boolean('select_all_matching');
+
+        if ($selectAllMatching) {
+            $query = Product::query();
+            BranchContext::applyScope($query);
+
+            if ($search = $request->input('search')) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                      ->orWhere('sku', 'like', "%{$search}%")
+                      ->orWhere('barcode', 'like', "%{$search}%");
+                });
+            }
+            if ($categoryId = $request->input('category_id')) {
+                $query->where('category_id', $categoryId);
+            }
+            if ($unitId = $request->input('unit_id')) {
+                $query->where('unit_id', $unitId);
+            }
+            if ($request->has('status') && $request->input('status') !== '') {
+                $query->where('status', (bool) $request->input('status'));
+            }
+            if ($request->input('stock_status') === 'low') {
+                $query->lowStock();
+            } elseif ($request->input('stock_status') === 'empty') {
+                $query->where('stock', '<=', 0);
+            }
+
+            $targets = $query->get();
+        } else {
+            $validated = $request->validate([
+                'product_ids' => ['required', 'array', 'min:1'],
+                'product_ids.*' => ['integer', 'exists:products,id'],
+            ], [
+                'product_ids.required' => 'Pilih minimal satu produk yang akan dihapus.',
+            ]);
+
+            $query = Product::whereIn('id', $validated['product_ids']);
+            BranchContext::applyScope($query);
+            $targets = $query->get();
+        }
+
+        if ($targets->isEmpty()) {
+            return redirect()->route('products.index')->with('error', 'Tidak ada produk valid yang dipilih untuk dihapus.');
+        }
+
+        $deletedCount = $targets->count();
+        $deletedSummary = $targets->take(10)->map(fn (Product $p) => "{$p->name} ({$p->sku})")->values()->all();
+
+        ActivityLogger::withoutLogging(function () use ($targets) {
+            foreach ($targets as $product) {
+                $product->delete();
+            }
+        });
+
+        ActivityLogger::log(
+            module: 'product',
+            action: 'deleted',
+            description: "Menghapus {$deletedCount} produk secara massal",
+            oldValues: [
+                'deleted_count' => $deletedCount,
+                'products' => $deletedSummary,
+                'select_all_matching' => $selectAllMatching,
+            ]
+        );
+
+        return redirect()->route('products.index')
+            ->with('success', "{$deletedCount} produk terpilih berhasil dinonaktifkan/dihapus.");
     }
 
     public function exportExcel()
