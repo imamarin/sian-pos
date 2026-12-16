@@ -69,11 +69,17 @@
                 <input type="date" name="end_date" class="form-control form-control-sm" value="{{ $end->format('Y-m-d') }}">
             </div>
             <div class="col-12 col-md-3">
-                <label class="form-label small text-muted">Customer (Searchable)</label>
+                <label class="form-label small text-muted">Customer / Level Member (Searchable)</label>
                 <div class="dropdown custom-searchable-dropdown" id="customerSearchableDropdown">
                     <input type="hidden" name="customer_id" id="filterCustomerId" value="{{ $customerId }}">
+                    <input type="hidden" name="member_level" id="filterMemberLevel" value="{{ $memberLevel ?? '' }}">
                     <input type="hidden" name="search" id="filterSearchInput" value="{{ $search }}">
-                    
+                    @php
+                        $reportLevelsList = $memberLevels ?? \App\Models\MemberLevel::allOrdered();
+                        $reportLevelsMap = $reportLevelsList->keyBy('slug');
+                        $activeLvlObj = !empty($memberLevel) ? $reportLevelsMap->get($memberLevel) : null;
+                    @endphp
+
                     <button class="btn btn-white bg-white border form-control form-control-sm text-start d-flex justify-content-between align-items-center py-1 px-2" 
                             type="button" 
                             id="customerDropdownToggle" 
@@ -81,9 +87,17 @@
                             data-bs-auto-close="outside"
                             aria-expanded="false">
                         <span class="text-truncate d-flex align-items-center gap-1 me-1">
-                            <i class="bi bi-person-circle text-primary"></i>
+                            <i class="bi {{ !empty($memberLevel) ? 'bi-award-fill text-info-emphasis' : 'bi-person-circle text-primary' }}"></i>
                             <span id="customerDropdownSelectedLabel" class="fw-medium text-dark text-truncate">
-                                @if($customerId === 'umum' || $customerId === 'non-member')
+                                @if(!empty($memberLevel))
+                                    @if($memberLevel === 'all_members')
+                                        Semua Member Terdaftar
+                                    @elseif($memberLevel === 'umum' || $memberLevel === 'non-member')
+                                        Pelanggan Umum (Non-Member)
+                                    @else
+                                        Level: {{ $activeLvlObj ? $activeLvlObj->name : ucfirst($memberLevel) }}
+                                    @endif
+                                @elseif($customerId === 'umum' || $customerId === 'non-member')
                                     Pelanggan Umum (Walk-in)
                                 @elseif($customerId && ($cur = $allCustomers->firstWhere('id', $customerId)))
                                     {{ $cur->name }} ({{ $cur->code }})
@@ -95,8 +109,8 @@
                             </span>
                         </span>
                         <span class="d-flex align-items-center gap-1 flex-shrink-0">
-                            @if($customerId || $search)
-                                <span role="button" class="text-muted p-0 border-0 bg-transparent" title="Reset pilihan customer" onclick="event.stopPropagation(); resetCustomerSelection();">
+                            @if($customerId || $search || !empty($memberLevel))
+                                <span role="button" class="text-muted p-0 border-0 bg-transparent" title="Reset pilihan customer / level" onclick="event.stopPropagation(); resetCustomerSelection();">
                                     <i class="bi bi-x-circle-fill text-secondary"></i>
                                 </span>
                             @endif
@@ -104,32 +118,47 @@
                         </span>
                     </button>
 
-                    <div class="dropdown-menu p-2 shadow-lg border-0 rounded-3 mt-1" style="width: 320px; max-width: 92vw;">
+                    <div class="dropdown-menu p-2 shadow-lg border-0 rounded-3 mt-1" style="width: 340px; max-width: 92vw;">
                         <!-- Live Search Input -->
                         <div class="input-group input-group-sm mb-2">
                             <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
                             <input type="text" 
                                    id="customerSearchLiveInput" 
                                    class="form-control bg-light border-start-0" 
-                                   placeholder="Ketik nama, HP, atau kode..." 
+                                   placeholder="Cari nama, HP, kode, atau level member..." 
                                    autocomplete="off">
                         </div>
 
                         <!-- List items -->
-                        <div class="overflow-y-auto" style="max-height: 240px;" id="customerListItems">
+                        <div class="overflow-y-auto" style="max-height: 290px;" id="customerListItems">
                             <a href="javascript:void(0)" 
-                               class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ !$customerId && !$search ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}" 
+                               class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ !$customerId && !$search && empty($memberLevel) ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}" 
                                data-id="" 
+                               data-level=""
                                data-search-text=""
                                data-label="Semua Customer"
                                data-keywords="semua all customer pelanggan">
                                 <div><i class="bi bi-people me-1"></i> Semua Customer</div>
-                                @if(!$customerId && !$search) <i class="bi bi-check2 text-primary"></i> @endif
+                                @if(!$customerId && !$search && empty($memberLevel)) <i class="bi bi-check2 text-primary"></i> @endif
                             </a>
 
                             <a href="javascript:void(0)" 
-                               class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ $customerId === 'umum' || $customerId === 'non-member' ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}" 
+                               class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ ($memberLevel ?? '') === 'all_members' ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}" 
+                               data-id="" 
+                               data-level="all_members"
+                               data-search-text=""
+                               data-label="Semua Member Terdaftar"
+                               data-keywords="semua member terdaftar all members">
+                                <div>
+                                    <i class="bi bi-person-badge me-1 text-primary"></i> Semua Member Terdaftar
+                                </div>
+                                @if(($memberLevel ?? '') === 'all_members') <i class="bi bi-check2 text-primary"></i> @endif
+                            </a>
+
+                            <a href="javascript:void(0)" 
+                               class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ ($customerId === 'umum' || $customerId === 'non-member' || ($memberLevel ?? '') === 'umum') ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}" 
                                data-id="umum" 
+                               data-level=""
                                data-search-text=""
                                data-label="Pelanggan Umum (Walk-in)"
                                data-keywords="umum non member walk-in walkin non-member">
@@ -137,15 +166,42 @@
                                     <i class="bi bi-person me-1"></i> Pelanggan Umum
                                     <span class="badge bg-secondary-subtle text-secondary ms-1" style="font-size: 0.68rem;">Non-Member</span>
                                 </div>
-                                @if($customerId === 'umum' || $customerId === 'non-member') <i class="bi bi-check2 text-primary"></i> @endif
+                                @if($customerId === 'umum' || $customerId === 'non-member' || ($memberLevel ?? '') === 'umum') <i class="bi bi-check2 text-primary"></i> @endif
                             </a>
 
+                            <div class="px-2 pt-2 pb-1 text-uppercase text-muted fw-bold dropdown-section-header" style="font-size: 0.65rem; letter-spacing: 0.04em;">
+                                <i class="bi bi-award-fill me-1"></i> Filter Level Member
+                            </div>
+
+                            @foreach($reportLevelsList as $lvl)
+                                <a href="javascript:void(0)"
+                                   class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ ($memberLevel ?? '') === $lvl->slug ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}"
+                                   data-id=""
+                                   data-level="{{ $lvl->slug }}"
+                                   data-search-text=""
+                                   data-label="Level: {{ $lvl->name }}"
+                                   data-keywords="{{ strtolower('level member ' . $lvl->name . ' ' . $lvl->slug) }}">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-award text-primary"></i>
+                                        <span>Level: <strong>{{ $lvl->name }}</strong></span>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-1">
+                                        <span class="badge {{ $lvl->badge_class }}" style="font-size: 0.65rem;">{{ $lvl->name }}</span>
+                                        @if(($memberLevel ?? '') === $lvl->slug) <i class="bi bi-check2 text-primary"></i> @endif
+                                    </div>
+                                </a>
+                            @endforeach
+
                             <hr class="dropdown-divider my-1">
+                            <div class="px-2 pt-1 pb-1 text-uppercase text-muted fw-bold dropdown-section-header" style="font-size: 0.65rem; letter-spacing: 0.04em;">
+                                <i class="bi bi-person-lines-fill me-1"></i> Pelanggan Spesifik
+                            </div>
 
                             @foreach($allCustomers as $c)
                                 <a href="javascript:void(0)" 
                                    class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between customer-item-option {{ (string)$customerId === (string)$c->id ? 'active bg-primary-subtle text-primary fw-semibold' : '' }}" 
                                    data-id="{{ $c->id }}" 
+                                   data-level=""
                                    data-search-text=""
                                    data-label="{{ $c->name }} ({{ $c->code }})"
                                    data-keywords="{{ strtolower($c->name . ' ' . $c->code . ' ' . ($c->phone ?? '') . ' ' . $c->member_level) }}">
@@ -159,7 +215,6 @@
                                         </div>
                                     </div>
                                     @php
-                                        $reportLevelsMap = $reportLevelsMap ?? \App\Models\MemberLevel::allOrdered()->keyBy('slug');
                                         $cLvlObj = $reportLevelsMap->get(strtolower((string) $c->member_level));
                                     @endphp
                                     <span class="badge {{ $cLvlObj ? $cLvlObj->badge_class : (in_array($c->member_level, ['dapur', 'gold']) ? 'bg-warning-subtle text-warning' : ($c->member_level === 'reseller' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary')) }}" style="font-size: 0.65rem; text-transform: capitalize;">
@@ -170,7 +225,7 @@
 
                             <div class="text-center py-3 text-muted small d-none" id="customerEmptyNotice">
                                 <i class="bi bi-search d-block mb-1"></i>
-                                Customer tidak ditemukan
+                                Customer / Level tidak ditemukan
                             </div>
                         </div>
                     </div>
@@ -190,22 +245,39 @@
         </form>
     </div>
 
-    @if($customerId || $search)
-        <div class="mb-3 d-flex align-items-center gap-2 d-print-none">
+    @if($customerId || $search || !empty($memberLevel))
+        <div class="mb-3 d-flex flex-wrap align-items-center gap-2 d-print-none">
             <span class="small text-muted">Filter Aktif:</span>
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1 py-1 px-2">
-                <i class="bi bi-person-check-fill"></i>
-                @if($customerId === 'umum' || $customerId === 'non-member')
-                    Pelanggan Umum (Walk-in)
-                @elseif($customerId && ($cur = $allCustomers->firstWhere('id', $customerId)))
-                    {{ $cur->name }} ({{ $cur->code }})
-                @elseif($search)
-                    Pencarian: "{{ $search }}"
-                @endif
-                <a href="{{ route('reports.sales-by-customer', array_merge(request()->except(['customer_id', 'search']))) }}" class="text-primary ms-1 text-decoration-none" title="Hapus filter customer">
-                    <i class="bi bi-x-circle-fill"></i>
-                </a>
-            </span>
+            @if(!empty($memberLevel))
+                @php
+                    $activeLevelObj = ($memberLevels ?? collect())->firstWhere('slug', $memberLevel);
+                    $activeLevelLabel = $memberLevel === 'umum'
+                        ? 'Pelanggan Umum (Non-Member)'
+                        : ($memberLevel === 'all_members' ? 'Semua Member Terdaftar' : ($activeLevelObj ? $activeLevelObj->name : ucfirst($memberLevel)));
+                @endphp
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle d-inline-flex align-items-center gap-1 py-1 px-2">
+                    <i class="bi bi-award-fill"></i>
+                    Level: {{ $activeLevelLabel }}
+                    <a href="{{ route('reports.sales-by-customer', request()->except(['member_level'])) }}" class="text-info-emphasis ms-1 text-decoration-none" title="Hapus filter level member">
+                        <i class="bi bi-x-circle-fill"></i>
+                    </a>
+                </span>
+            @endif
+            @if($customerId || $search)
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1 py-1 px-2">
+                    <i class="bi bi-person-check-fill"></i>
+                    @if($customerId === 'umum' || $customerId === 'non-member')
+                        Pelanggan Umum (Walk-in)
+                    @elseif($customerId && ($cur = $allCustomers->firstWhere('id', $customerId)))
+                        {{ $cur->name }} ({{ $cur->code }})
+                    @elseif($search)
+                        Pencarian: "{{ $search }}"
+                    @endif
+                    <a href="{{ route('reports.sales-by-customer', array_merge(request()->except(['customer_id', 'search']))) }}" class="text-primary ms-1 text-decoration-none" title="Hapus filter customer">
+                        <i class="bi bi-x-circle-fill"></i>
+                    </a>
+                </span>
+            @endif
         </div>
     @endif
 
@@ -272,7 +344,7 @@
                         <th style="width: 5%;" class="text-center">#</th>
                         <th style="width: 22%;">Nama Pelanggan</th>
                         <th style="width: 14%;">Kontak / HP</th>
-                        <th style="width: 10%;" class="text-center">Tipe Member</th>
+                        <th style="width: 12%;" class="text-center">Level Member</th>
                         <th style="width: 11%;" class="text-center">Frekuensi</th>
                         <th style="width: 12%;" class="text-end">Retur (-)</th>
                         <th style="width: 14%;" class="text-end">Total Belanja Bersih</th>
@@ -291,11 +363,9 @@
                             </td>
                             <td>{{ $c->customer_phone }}</td>
                             <td class="text-center">
-                                @if($c->is_member)
-                                    <span class="badge bg-primary-subtle text-primary fw-bold">Member</span>
-                                @else
-                                    <span class="badge bg-secondary-subtle text-secondary">Umum</span>
-                                @endif
+                                <span class="badge {{ $c->member_level_badge ?? ($c->is_member ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary') }} fw-semibold">
+                                    {{ $c->member_level_name ?? ($c->is_member ? 'Member' : 'Umum') }}
+                                </span>
                             </td>
                             <td class="text-center fw-semibold">{{ $c->total_transactions }} Kali</td>
                             <td class="text-end text-danger">{{ ($c->total_returns ?? 0) > 0 ? '-Rp ' . number_format($c->total_returns, 0, ',', '.') : '-' }}</td>
@@ -349,6 +419,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const options = optionsList ? optionsList.querySelectorAll('.customer-item-option') : [];
     const emptyNotice = document.getElementById('customerEmptyNotice');
     const hiddenCustomerId = document.getElementById('filterCustomerId');
+    const hiddenMemberLevel = document.getElementById('filterMemberLevel');
     const hiddenSearchInput = document.getElementById('filterSearchInput');
     const labelSpan = document.getElementById('customerDropdownSelectedLabel');
     const filterForm = document.getElementById('filterCustomerForm');
@@ -377,8 +448,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     visibleOptions[0].click();
                 } else if (searchInput.value.trim() !== '') {
                     // Search by custom keyword
-                    hiddenCustomerId.value = '';
-                    hiddenSearchInput.value = searchInput.value.trim();
+                    if (hiddenCustomerId) hiddenCustomerId.value = '';
+                    if (hiddenMemberLevel) hiddenMemberLevel.value = '';
+                    if (hiddenSearchInput) hiddenSearchInput.value = searchInput.value.trim();
                     filterForm.submit();
                 }
             }
@@ -409,10 +481,12 @@ document.addEventListener('DOMContentLoaded', function () {
     options.forEach(function (opt) {
         opt.addEventListener('click', function () {
             const id = this.getAttribute('data-id') || '';
+            const level = this.getAttribute('data-level') || '';
             const label = this.getAttribute('data-label') || 'Semua Customer';
-            hiddenCustomerId.value = id;
-            hiddenSearchInput.value = '';
-            labelSpan.textContent = label;
+            if (hiddenCustomerId) hiddenCustomerId.value = id;
+            if (hiddenMemberLevel) hiddenMemberLevel.value = level;
+            if (hiddenSearchInput) hiddenSearchInput.value = '';
+            if (labelSpan) labelSpan.textContent = label;
 
             if (filterForm) {
                 filterForm.submit();
@@ -422,6 +496,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     window.resetCustomerSelection = function () {
         if (hiddenCustomerId) hiddenCustomerId.value = '';
+        if (hiddenMemberLevel) hiddenMemberLevel.value = '';
         if (hiddenSearchInput) hiddenSearchInput.value = '';
         if (filterForm) filterForm.submit();
     };

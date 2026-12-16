@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\MemberLevel;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\Sale;
@@ -382,13 +383,15 @@ class ReportController extends Controller
 
         $search = $request->input('search');
         $customerId = $request->input('customer_id');
+        $memberLevel = $request->input('member_level');
         $sortBy = $request->input('sort_by', 'total_desc');
 
-        $data = $this->reportService->getSalesByCustomerReport($start, $end, $search, $sortBy, $customerId);
+        $data = $this->reportService->getSalesByCustomerReport($start, $end, $search, $sortBy, $customerId, $memberLevel);
 
         $allCustomers = Customer::select('id', 'code', 'name', 'phone', 'member_level')
             ->orderBy('name')
             ->get();
+        $memberLevels = MemberLevel::allOrdered();
 
         return view('reports.sales_by_customer', [
             'customers' => $data['customers'],
@@ -398,6 +401,8 @@ class ReportController extends Controller
             'end' => $end,
             'search' => $search,
             'customerId' => $customerId,
+            'memberLevel' => $memberLevel,
+            'memberLevels' => $memberLevels,
             'allCustomers' => $allCustomers,
             'sortBy' => $sortBy,
         ]);
@@ -410,9 +415,10 @@ class ReportController extends Controller
 
         $search = $request->input('search');
         $customerId = $request->input('customer_id');
+        $memberLevel = $request->input('member_level');
         $sortBy = $request->input('sort_by', 'total_desc');
 
-        $data = $this->reportService->getSalesByCustomerReport($start, $end, $search, $sortBy, $customerId);
+        $data = $this->reportService->getSalesByCustomerReport($start, $end, $search, $sortBy, $customerId, $memberLevel);
         $settings = $this->getStoreSettings();
 
         $selectedCustomerName = null;
@@ -427,6 +433,8 @@ class ReportController extends Controller
             $selectedCustomerName = "Pencarian: \"{$search}\"";
         }
 
+        $selectedMemberLevelName = $this->resolveMemberLevelFilterLabel($memberLevel);
+
         $pdf = Pdf::loadView('reports.sales_by_customer_pdf', [
             'customers' => $data['customers'],
             'summary' => $data['summary'],
@@ -434,6 +442,7 @@ class ReportController extends Controller
             'endDate' => $end,
             'settings' => $settings,
             'selectedCustomerName' => $selectedCustomerName,
+            'selectedMemberLevelName' => $selectedMemberLevelName,
         ])->setPaper('a4', 'landscape');
 
         $fileName = "Laporan-Penjualan-per-Customer-{$start->format('Ymd')}-{$end->format('Ymd')}.pdf";
@@ -645,6 +654,23 @@ class ReportController extends Controller
         return $request->has('stream') ? $pdf->stream($fileName) : $pdf->download($fileName);
     }
 
+    private function resolveMemberLevelFilterLabel(?string $memberLevel): ?string
+    {
+        if ($memberLevel === null || trim($memberLevel) === '') {
+            return null;
+        }
+        $norm = strtolower(trim($memberLevel));
+        if ($norm === 'umum' || $norm === 'non-member') {
+            return 'Pelanggan Umum (Non-Member)';
+        }
+        if ($norm === 'all_members') {
+            return 'Semua Member Terdaftar';
+        }
+        $lvl = MemberLevel::allOrdered()->firstWhere('slug', $norm);
+
+        return $lvl ? $lvl->name : ucfirst($norm);
+    }
+
     private function getStoreSettings(): array
     {
         return BranchContext::storeProfile();
@@ -795,10 +821,12 @@ class ReportController extends Controller
 
         $search = $request->input('search');
         $customerId = $request->input('customer_id');
+        $memberLevel = $request->input('member_level');
         $sortBy = $request->input('sort_by', 'total_desc');
 
-        $data = $this->reportService->getSalesByCustomerReport($start, $end, $search, $sortBy, $customerId);
+        $data = $this->reportService->getSalesByCustomerReport($start, $end, $search, $sortBy, $customerId, $memberLevel);
         $settings = $this->getStoreSettings();
+        $levelLabel = $this->resolveMemberLevelFilterLabel($memberLevel);
 
         $rows = [];
         foreach ($data['customers'] as $idx => $c) {
@@ -807,7 +835,7 @@ class ReportController extends Controller
                 $c->customer_code,
                 $c->customer_name,
                 $c->customer_phone,
-                $c->is_member ? 'Member' : 'Non-Member',
+                $c->member_level_name ?? ($c->is_member ? 'Member' : 'Non-Member'),
                 (int) $c->total_transactions,
                 (float) $c->gross_spent,
                 (float) $c->total_returns,
@@ -818,12 +846,15 @@ class ReportController extends Controller
         }
 
         $s = $data['summary'];
+        $subtitle = "Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')}"
+            . ($levelLabel ? " | Level Member: {$levelLabel}" : '')
+            . ' | Dicetak: ' . now()->format('d/m/Y H:i');
 
         return $this->excelExport->download("Laporan-Penjualan-per-Customer-{$start->format('Ymd')}-{$end->format('Ymd')}.xlsx", [[
             'name' => 'Penjualan per Customer',
             'title' => strtoupper($settings['store_name']) . ' - LAPORAN PENJUALAN PER CUSTOMER',
-            'subtitle' => "Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')} | Dicetak: " . now()->format('d/m/Y H:i'),
-            'headers' => ['No', 'Kode', 'Nama Customer', 'No. HP', 'Kategori', 'Jml Transaksi', 'Total Bruto', 'Total Retur', 'Total Belanja Bersih', 'Rata-rata / Transaksi', 'Transaksi Terakhir'],
+            'subtitle' => $subtitle,
+            'headers' => ['No', 'Kode', 'Nama Customer', 'No. HP', 'Level Member', 'Jml Transaksi', 'Total Bruto', 'Total Retur', 'Total Belanja Bersih', 'Rata-rata / Transaksi', 'Transaksi Terakhir'],
             'column_types' => ['int', 'center', 'text', 'text', 'center', 'int', 'currency', 'currency', 'currency', 'currency', 'center'],
             'rows' => $rows,
             'totals' => ['', '', '', '', 'TOTAL', (int) $s['total_transactions'], (float) $data['customers']->sum('gross_spent'), (float) $s['total_returns'], (float) $s['total_spent'], '', ''],

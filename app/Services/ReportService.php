@@ -508,7 +508,7 @@ class ReportService
     /**
      * 4. Get Sales By Customer Report (Laporan Penjualan per Customer).
      */
-    public function getSalesByCustomerReport(Carbon $start, Carbon $end, ?string $search = null, string $sortBy = 'total_desc', mixed $customerId = null): array
+    public function getSalesByCustomerReport(Carbon $start, Carbon $end, ?string $search = null, string $sortBy = 'total_desc', mixed $customerId = null, ?string $memberLevel = null): array
     {
         $query = Sale::select(
                 'customer_id',
@@ -521,6 +521,25 @@ class ReportService
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$start, $end]);
         BranchContext::applyScope($query, 'branch_id');
+
+        if ($memberLevel !== null && $memberLevel !== '') {
+            $normalizedLevel = strtolower(trim($memberLevel));
+            if ($normalizedLevel === 'umum' || $normalizedLevel === 'non-member') {
+                $query->whereNull('customer_id');
+            } elseif ($normalizedLevel === 'all_members') {
+                $query->whereNotNull('customer_id');
+            } else {
+                $matchLevels = [$normalizedLevel];
+                if ($normalizedLevel === 'reseller') {
+                    $matchLevels[] = 'silver';
+                } elseif ($normalizedLevel === 'dapur') {
+                    $matchLevels[] = 'gold';
+                }
+                $query->whereHas('customer', function ($sub) use ($matchLevels) {
+                    $sub->whereIn(DB::raw('LOWER(member_level)'), $matchLevels);
+                });
+            }
+        }
 
         if ($customerId !== null && $customerId !== '') {
             if ($customerId === 'umum' || $customerId === 'non-member') {
@@ -572,6 +591,7 @@ class ReportService
         }
 
         $customerModels = \App\Models\Customer::whereIn('id', $customerSales->pluck('customer_id')->filter())->get()->keyBy('id');
+        $memberLevelsMap = \App\Models\MemberLevel::allOrdered()->keyBy('slug');
 
         $memberSpent = 0.0;
         $memberTx = 0;
@@ -587,10 +607,21 @@ class ReportService
             $totalReturns += $item->total_returns;
 
             if ($item->customer_id && $cust = $customerModels->get($item->customer_id)) {
+                $lvlSlug = strtolower(trim((string) ($cust->member_level ?? 'regular')));
+                if ($lvlSlug === 'silver') {
+                    $lvlSlug = 'reseller';
+                } elseif ($lvlSlug === 'gold') {
+                    $lvlSlug = 'dapur';
+                }
+                $lvlObj = $memberLevelsMap->get($lvlSlug);
+
                 $item->customer_name = $cust->name;
                 $item->customer_code = $cust->code ?? '-';
                 $item->customer_phone = $cust->phone ?? '-';
                 $item->is_member = true;
+                $item->member_level = $lvlSlug;
+                $item->member_level_name = $lvlObj ? $lvlObj->name : ucfirst($lvlSlug);
+                $item->member_level_badge = $lvlObj ? $lvlObj->badge_class : 'bg-primary-subtle text-primary';
                 $memberSpent += (float) $item->total_spent;
                 $memberTx += (int) $item->total_transactions;
             } else {
@@ -598,6 +629,9 @@ class ReportService
                 $item->customer_code = '-';
                 $item->customer_phone = '-';
                 $item->is_member = false;
+                $item->member_level = 'umum';
+                $item->member_level_name = 'Umum (Non-Member)';
+                $item->member_level_badge = 'bg-secondary-subtle text-secondary';
                 $generalSpent += (float) $item->total_spent;
                 $generalTx += (int) $item->total_transactions;
             }

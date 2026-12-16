@@ -41,6 +41,9 @@
     <div class="report-title">Laporan Penjualan per Customer / Pelanggan</div>
     <div class="report-meta">
         Periode: <strong>{{ $startDate->format('d/m/Y') }}</strong> s/d <strong>{{ $endDate->format('d/m/Y') }}</strong>
+        @if(!empty($selectedMemberLevelName))
+            &bull; Level Member: <strong>{{ $selectedMemberLevelName }}</strong>
+        @endif
         @if(!empty($selectedCustomerName))
             &bull; Filter Pelanggan: <strong>{{ $selectedCustomerName }}</strong>
         @endif
@@ -61,7 +64,7 @@
                 <th style="width: 4%;" class="text-center">#</th>
                 <th style="width: 22%;">Nama Pelanggan</th>
                 <th style="width: 14%;">Kontak / No. HP</th>
-                <th style="width: 10%;" class="text-center">Tipe Member</th>
+                <th style="width: 11%;" class="text-center">Level Member</th>
                 <th style="width: 11%;" class="text-center">Jumlah Transaksi</th>
                 <th style="width: 12%;" class="text-right">Retur (-)</th>
                 <th style="width: 14%;" class="text-right">Total Belanja Bersih</th>
@@ -81,7 +84,7 @@
                     <td>{{ $c->customer_phone ?? '-' }}</td>
                     <td class="text-center">
                         @if($c->is_member)
-                            <strong>Member</strong>
+                            <strong>{{ $c->member_level_name ?? 'Member' }}</strong>
                         @else
                             <span style="color: #666;">Umum</span>
                         @endif

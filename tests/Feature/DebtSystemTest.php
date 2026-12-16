@@ -2313,6 +2313,87 @@ class DebtSystemTest extends TestCase
             $this->assertEquals($otherCatProductCountBefore, Product::where('category_id', $otherCategory->id)->count());
         }
     }
+
+    public function test_sales_by_customer_report_filters_by_member_level_on_web_pdf_and_excel(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 50000, 'cost_price' => 25000]);
+
+        $resellerCust = Customer::create([
+            'code' => 'RSL-901',
+            'name' => 'Toko Reseller Jaya',
+            'member_level' => 'reseller',
+            'status' => true,
+        ]);
+
+        $dapurCust = Customer::create([
+            'code' => 'DPR-902',
+            'name' => 'Katering Dapur Nikmat',
+            'member_level' => 'dapur',
+            'status' => true,
+        ]);
+
+        // 1. Sale for Reseller (Rp 50.000)
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [['product_id' => $product->id, 'qty' => 1, 'selling_price' => 50000, 'subtotal' => 50000, 'discount' => 0]],
+            'customer_id' => $resellerCust->id,
+            'tax_percentage' => 0,
+            'paid_amount' => 50000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // 2. Sale for Dapur (Rp 100.000)
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [['product_id' => $product->id, 'qty' => 2, 'selling_price' => 50000, 'subtotal' => 100000, 'discount' => 0]],
+            'customer_id' => $dapurCust->id,
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // 3. Sale for General / Non-Member (Rp 50.000)
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [['product_id' => $product->id, 'qty' => 1, 'selling_price' => 50000, 'subtotal' => 50000, 'discount' => 0]],
+            'customer_id' => null,
+            'tax_percentage' => 0,
+            'paid_amount' => 50000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // Verify ReportService filters accurately by member_level
+        $reportService = app(\App\Services\ReportService::class);
+        $start = now()->startOfDay();
+        $end = now()->endOfDay();
+
+        $resellerReport = $reportService->getSalesByCustomerReport($start, $end, null, 'total_desc', null, 'reseller');
+        $this->assertCount(1, $resellerReport['customers']);
+        $this->assertEquals($resellerCust->id, $resellerReport['customers']->first()->customer_id);
+        $this->assertEquals(50000.0, (float) $resellerReport['summary']['total_spent']);
+
+        $dapurReport = $reportService->getSalesByCustomerReport($start, $end, null, 'total_desc', null, 'dapur');
+        $this->assertCount(1, $dapurReport['customers']);
+        $this->assertEquals($dapurCust->id, $dapurReport['customers']->first()->customer_id);
+        $this->assertEquals(100000.0, (float) $dapurReport['summary']['total_spent']);
+
+        $umumReport = $reportService->getSalesByCustomerReport($start, $end, null, 'total_desc', null, 'umum');
+        $this->assertCount(1, $umumReport['customers']);
+        $this->assertNull($umumReport['customers']->first()->customer_id);
+
+        // Unified searchable dropdown renders Level Member options & active filter badge
+        $this->actingAs($admin)->get(route('reports.sales-by-customer', ['period' => 'today', 'member_level' => 'reseller']))
+            ->assertStatus(200)
+            ->assertSee('Customer / Level Member (Searchable)')
+            ->assertSee('Filter Level Member')
+            ->assertSee('Level: Reseller')
+            ->assertSee('Toko Reseller Jaya');
+
+        // PDF & Excel exports work with member_level filter
+        $this->actingAs($admin)->get(route('reports.sales-by-customer.pdf', ['period' => 'today', 'member_level' => 'reseller']))
+            ->assertStatus(200);
+        $this->actingAs($admin)->get(route('reports.sales-by-customer.excel', ['period' => 'today', 'member_level' => 'reseller']))
+            ->assertStatus(200);
+    }
 }
 
 
