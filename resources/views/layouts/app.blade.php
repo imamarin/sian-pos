@@ -266,6 +266,44 @@
             letter-spacing: 0.02em;
         }
 
+        /* Bootstrap 5 Pagination Polish */
+        nav[aria-label="Pagination Navigation"] {
+            width: 100%;
+        }
+
+        .pagination {
+            margin-bottom: 0;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+
+        .pagination .page-link {
+            border-radius: 8px !important;
+            border: 1px solid var(--pos-card-border);
+            color: #475569;
+            font-size: 0.85rem;
+            font-weight: 500;
+            padding: 0.375rem 0.75rem;
+            line-height: 1.35;
+        }
+
+        .pagination .page-item.active .page-link {
+            background-color: var(--pos-primary);
+            border-color: var(--pos-primary);
+            color: #ffffff;
+        }
+
+        .pagination .page-item.disabled .page-link {
+            background-color: #f8fafc;
+            color: #94a3b8;
+        }
+
+        .pagination .page-link:hover:not(.disabled) {
+            background-color: #eef2ff;
+            border-color: #c7d2fe;
+            color: var(--pos-primary);
+        }
+
         /* Sidebar Collapsed State (Desktop & Mobile) */
         body.sidebar-collapsed #sidebar-wrapper {
             margin-left: -255px;
