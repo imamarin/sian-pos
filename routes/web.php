@@ -77,6 +77,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/current', [CashShiftController::class, 'current'])->name('current');
         Route::post('/open', [CashShiftController::class, 'openShift'])->name('open');
         Route::post('/close', [CashShiftController::class, 'closeShift'])->name('close');
+        Route::get('/{cashShift}/pdf', [CashShiftController::class, 'downloadPdf'])->name('pdf');
         Route::get('/{cashShift}', [CashShiftController::class, 'show'])->name('show');
     });
 

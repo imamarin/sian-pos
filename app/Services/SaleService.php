@@ -182,6 +182,7 @@ class SaleService
             $customerId = !empty($data['customer_id']) ? (int) $data['customer_id'] : null;
             $dpPaymentMethod = null;
             $normalizedSplits = [];
+            $nonCashChangeFromSplit = 0.0;
 
             if ($paymentMethod === 'split') {
                 $rawSplits = $data['split_payments'] ?? [];
@@ -222,6 +223,8 @@ class SaleService
                 }
                 unset($sp);
 
+                $nonCashChangeFromSplit = $remainingChange;
+
                 if ($remainingChange > 0) {
                     foreach ($normalizedSplits as &$sp) {
                         if ($remainingChange > 0 && $sp['amount'] > 0) {
@@ -257,7 +260,7 @@ class SaleService
                     throw new Exception("Jumlah pembayaran tunai (Rp " . number_format($paidAmount, 0, ',', '.') . ") kurang dari grand total (Rp " . number_format($grandTotal, 0, ',', '.') . ").");
                 }
                 $paymentStatus = 'paid';
-                $changeAmount = $paymentMethod === 'cash' ? max(0, $paidAmount - $grandTotal) : 0;
+                $changeAmount = max(0, $paidAmount - $grandTotal);
             }
 
             // Create Sale Header
@@ -347,6 +350,21 @@ class SaleService
                         branchId: $saleBranchId
                     );
                 }
+
+                // Jika kembalian melebihi porsi tunai (berasal dari kelebihan bayar non-tunai/QRIS), catat pengeluaran kas laci
+                if ($nonCashChangeFromSplit > 0) {
+                    $this->cashService->recordTransaction(
+                        cashShiftId: $currentShift?->id,
+                        userId: $userId,
+                        type: 'out',
+                        category: 'change',
+                        amount: $nonCashChangeFromSplit,
+                        refType: Sale::class,
+                        refId: $sale->id,
+                        description: "Kembalian Tunai dari Pembayaran Split Non-Tunai #{$invoiceNumber}",
+                        branchId: $saleBranchId
+                    );
+                }
             } elseif ($paymentMethod === 'cash') {
                 $netCashReceived = $grandTotal; // Cash effectively retained
                 $this->cashService->recordTransaction(
@@ -404,7 +422,33 @@ class SaleService
                         description: "DP Tunai Penjualan Tempo #{$invoiceNumber}",
                         branchId: $saleBranchId
                     );
+                } elseif ($changeAmount > 0) {
+                    $this->cashService->recordTransaction(
+                        cashShiftId: $currentShift?->id,
+                        userId: $userId,
+                        type: 'out',
+                        category: 'change',
+                        amount: $changeAmount,
+                        refType: Sale::class,
+                        refId: $sale->id,
+                        description: 'Kembalian Tunai dari DP ' . strtoupper($effectiveDpMethod) . " #{$invoiceNumber}",
+                        branchId: $saleBranchId
+                    );
                 }
+            } elseif (!in_array($paymentMethod, ['cash', 'debt', 'split']) && $changeAmount > 0) {
+                // Pembayaran non-tunai (QRIS/Transfer/Debit/Kredit) dengan uang dibayar lebih besar dari tagihan:
+                // Kembalian diambil dari laci kas tunai, sehingga otomatis mengurangi kas laci.
+                $this->cashService->recordTransaction(
+                    cashShiftId: $currentShift?->id,
+                    userId: $userId,
+                    type: 'out',
+                    category: 'change',
+                    amount: $changeAmount,
+                    refType: Sale::class,
+                    refId: $sale->id,
+                    description: 'Kembalian Tunai dari Pembayaran ' . strtoupper($paymentMethod) . " #{$invoiceNumber}",
+                    branchId: $saleBranchId
+                );
             }
 
             // Jika ada Ongkos Kirim (shipping_cost > 0) dan dibayar tunai dari laci kasir ke kurir

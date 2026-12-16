@@ -113,7 +113,7 @@ class PosController extends Controller
                 'message' => 'Transaksi penjualan berhasil disimpan!',
                 'sale_id' => $sale->id,
                 'invoice_number' => $sale->invoice_number,
-                'change_amount' => $sale->change_amount,
+                'change_amount' => (float) $sale->change_amount,
                 'remaining_debt' => $sale->remaining_debt,
                 'payment_status' => $sale->payment_status,
                 'receipt_url' => route('sales.receipt', $sale->id),

@@ -117,10 +117,42 @@ class CashService
             ->where('category', 'shipping')
             ->sum('amount');
 
+        $changeCashOut = (float) CashTransaction::where('cash_shift_id', $shift->id)
+            ->where('type', 'out')
+            ->where('category', 'change')
+            ->sum('amount');
+
         // 5. Cash Refunds from Returns
         $cashRefunds = (float) SaleReturn::where('cash_shift_id', $shift->id)
             ->where('refund_method', 'cash')
             ->sum('total_refund');
+
+        $totalTransactions = Sale::where('cash_shift_id', $shift->id)
+            ->where('status', 'completed')
+            ->count();
+
+        $totalPaidAmount = (float) Sale::where('cash_shift_id', $shift->id)
+            ->where('status', 'completed')
+            ->sum('paid_amount');
+
+        $totalChangeAmount = (float) Sale::where('cash_shift_id', $shift->id)
+            ->where('status', 'completed')
+            ->sum('change_amount');
+
+        $cashPaidAmount = (float) Sale::where('cash_shift_id', $shift->id)
+            ->where('payment_method', 'cash')
+            ->where('status', 'completed')
+            ->sum('paid_amount') + $splitCashSales;
+
+        $cashChangeAmount = (float) Sale::where('cash_shift_id', $shift->id)
+            ->where('payment_method', 'cash')
+            ->where('status', 'completed')
+            ->sum('change_amount');
+
+        $nonCashChangeAmount = (float) Sale::where('cash_shift_id', $shift->id)
+            ->where('payment_method', '!=', 'cash')
+            ->where('status', 'completed')
+            ->sum('change_amount');
 
         $expectedCash = $opening + $cashSales + $cashIn - $cashOut - $cashRefunds;
 
@@ -129,9 +161,16 @@ class CashService
             'cash_sales' => $cashSales,
             'non_cash_sales' => $nonCashSales,
             'total_sales' => $cashSales + $nonCashSales,
+            'total_transactions' => $totalTransactions,
+            'total_paid_amount' => $totalPaidAmount,
+            'total_change_amount' => $totalChangeAmount,
+            'cash_paid_amount' => $cashPaidAmount,
+            'cash_change_amount' => $cashChangeAmount,
+            'non_cash_change_amount' => $nonCashChangeAmount,
             'cash_in' => $cashIn,
             'cash_out' => $cashOut,
             'shipping_cash_out' => $shippingCashOut,
+            'change_cash_out' => $changeCashOut,
             'cash_refunds' => $cashRefunds,
             'expected_cash' => $expectedCash,
         ];

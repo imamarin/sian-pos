@@ -47,6 +47,11 @@
                         <i class="bi bi-truck text-danger"></i> Ongkir Laci: Rp {{ number_format($summary['shipping_cash_out'], 0, ',', '.') }}
                     </small>
                 @endif
+                @if(($summary['change_cash_out'] ?? 0) > 0)
+                    <small class="text-muted d-block mt-1" style="font-size: 0.7rem;">
+                        <i class="bi bi-arrow-return-left text-danger"></i> Kembalian Non-Tunai/QRIS: Rp {{ number_format($summary['change_cash_out'], 0, ',', '.') }}
+                    </small>
+                @endif
             </div>
         </div>
         <div class="col-6 col-md-3">
@@ -119,6 +124,22 @@
 
     <!-- Shift Cash Logs -->
     @if($transactions->count() > 0)
+        @php
+            $logTotalPaid = 0.0;
+            $logTotalChange = 0.0;
+            $hasSaleLog = false;
+            $countedSaleIds = [];
+            foreach ($transactions as $txRow) {
+                if ($txRow->reference instanceof \App\Models\Sale && in_array($txRow->category, ['sale', 'receivable_dp', 'change'])) {
+                    $hasSaleLog = true;
+                    if (!in_array($txRow->reference->id, $countedSaleIds, true)) {
+                        $countedSaleIds[] = $txRow->reference->id;
+                        $logTotalPaid += (float) $txRow->reference->paid_amount;
+                        $logTotalChange += (float) $txRow->reference->change_amount;
+                    }
+                }
+            }
+        @endphp
         <div class="card card-custom p-4">
             <h6 class="fw-bold mb-3"><i class="bi bi-journal-text me-2"></i> Riwayat Arus Kas Selama Shift</h6>
             <div class="table-responsive">
@@ -147,10 +168,33 @@
                                 <td class="text-end fw-bold {{ $t->type === 'in' ? 'text-success' : 'text-danger' }}">
                                     {{ $t->type === 'in' ? '+' : '-' }}Rp {{ number_format($t->amount, 0, ',', '.') }}
                                 </td>
-                                <td class="small text-muted">{{ $t->description ?? '-' }}</td>
+                                <td class="small text-muted">
+                                    <div>{{ $t->description ?? '-' }}</div>
+                                    @if($t->reference instanceof \App\Models\Sale && in_array($t->category, ['sale', 'receivable_dp', 'change']))
+                                        <div class="mt-1">
+                                            <span class="text-dark fw-semibold">Uang Dibayar: Rp {{ number_format((float) $t->reference->paid_amount, 0, ',', '.') }}</span>
+                                            <span class="mx-1">&bull;</span>
+                                            <span class="{{ (float) $t->reference->change_amount > 0 ? 'text-warning-emphasis fw-semibold' : 'text-muted' }}">
+                                                Kembalian: Rp {{ number_format((float) $t->reference->change_amount, 0, ',', '.') }}
+                                            </span>
+                                        </div>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
+                    @if($hasSaleLog)
+                        <tfoot class="table-light small fw-semibold">
+                            <tr>
+                                <td colspan="4" class="text-end text-muted">Ringkasan Penjualan Kas:</td>
+                                <td>
+                                    <span class="text-dark">Total Uang Dibayar: Rp {{ number_format($logTotalPaid, 0, ',', '.') }}</span>
+                                    <span class="mx-1 text-muted">&bull;</span>
+                                    <span class="text-warning-emphasis">Total Uang Kembalian: Rp {{ number_format($logTotalChange, 0, ',', '.') }}</span>
+                                </td>
+                            </tr>
+                        </tfoot>
+                    @endif
                 </table>
             </div>
         </div>

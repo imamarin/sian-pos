@@ -2394,6 +2394,136 @@ class DebtSystemTest extends TestCase
         $this->actingAs($admin)->get(route('reports.sales-by-customer.excel', ['period' => 'today', 'member_level' => 'reseller']))
             ->assertStatus(200);
     }
+
+    public function test_qris_overpayment_calculates_and_saves_change_amount(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 20, 'selling_price' => 45000, 'cost_price' => 20000]);
+
+        $res = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 45000,
+                'subtotal' => 45000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 50000,
+            'payment_method' => 'qris',
+        ]);
+
+        $res->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('change_amount', 5000);
+
+        $sale = Sale::findOrFail($res->json('sale_id'));
+        $this->assertEquals(5000.0, (float) $sale->change_amount);
+
+        $this->actingAs($admin)->get(route('sales.receipt', $sale->id))
+            ->assertStatus(200)
+            ->assertSee('Kembalian:')
+            ->assertSee('5.000');
+    }
+
+    public function test_cash_shift_closing_and_reconciliation_display_paid_and_change_amounts(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 25000, 'cost_price' => 10000]);
+
+        $this->actingAs($admin)->post(route('cash-shifts.open'), [
+            'opening_cash' => '100000',
+            'notes' => 'Shift Uji Kembalian',
+        ]);
+
+        $shift = $admin->fresh()->currentOpenShift;
+        $this->assertNotNull($shift);
+
+        // 1. Cash sale: Rp 50.000 paid with Rp 100.000 -> change Rp 50.000
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 25000,
+                'subtotal' => 50000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // 2. QRIS sale: Rp 25.000 paid with Rp 30.000 -> change Rp 5.000
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 25000,
+                'subtotal' => 25000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 30000,
+            'payment_method' => 'qris',
+        ])->assertStatus(200);
+
+        $summary = app(\App\Services\CashService::class)->calculateShiftSummary($shift);
+        $this->assertEquals(130000.0, $summary['total_paid_amount']);
+        $this->assertEquals(55000.0, $summary['total_change_amount']);
+        $this->assertEquals(50000.0, $summary['cash_change_amount']);
+        $this->assertEquals(5000.0, $summary['non_cash_change_amount']);
+        $this->assertEquals(5000.0, $summary['cash_out']);
+        $this->assertEquals(5000.0, $summary['change_cash_out']);
+        // Opening 100.000 + Cash Sales 50.000 - QRIS Cash Change 5.000 = 145.000
+        $this->assertEquals(145000.0, $summary['expected_cash']);
+
+        // Active shift closing screen shows paid & change info inside Riwayat Arus Kas Selama Shift (Keterangan column), not as top summary cards
+        $this->actingAs($admin)->get(route('cash-shifts.current'))
+            ->assertStatus(200)
+            ->assertDontSee('Total Uang Dibayar Pelanggan')
+            ->assertSee('Kembalian Non-Tunai/QRIS: Rp 5.000')
+            ->assertSee('Rp 145.000')
+            ->assertSee('Riwayat Arus Kas Selama Shift')
+            ->assertSee('Kembalian Tunai dari Pembayaran QRIS')
+            ->assertSee('Uang Dibayar: Rp 100.000')
+            ->assertSee('Kembalian: Rp 50.000')
+            ->assertSee('Uang Dibayar: Rp 30.000')
+            ->assertSee('Kembalian: Rp 5.000')
+            ->assertSee('Total Uang Dibayar: Rp 130.000')
+            ->assertSee('Total Uang Kembalian: Rp 55.000');
+
+        // Close shift with Rp 145.000 (matching expected cash after Rp 5.000 QRIS change taken from drawer)
+        $this->actingAs($admin)->post(route('cash-shifts.close'), [
+            'cash_shift_id' => $shift->id,
+            'closing_cash_actual' => '145000',
+            'notes' => 'Closing selesai',
+        ]);
+
+        $this->assertEquals(0.0, (float) $shift->fresh()->difference);
+
+        $this->actingAs($admin)->get(route('cash-shifts.show', $shift->id))
+            ->assertStatus(200)
+            ->assertSee('Download PDF')
+            ->assertSee(route('cash-shifts.pdf', $shift->id))
+            ->assertSee('Termasuk Kembalian Tunai Pembayaran Non-Tunai/QRIS dari Laci: Rp 5.000')
+            ->assertSee('Total Uang Dibayar')
+            ->assertSee('Rp 130.000')
+            ->assertSee('Total Kembalian')
+            ->assertSee('Rp 55.000')
+            ->assertSee('Uang Dibayar')
+            ->assertSee('Kembalian')
+            ->assertSee('Rp 100.000')
+            ->assertSee('Rp 50.000')
+            ->assertSee('Rp 30.000')
+            ->assertSee('Rp 5.000');
+
+        $pdfResponse = $this->actingAs($admin)->get(route('cash-shifts.pdf', $shift->id));
+        $pdfResponse->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertStringContainsString('Rekonsiliasi-Shift-' . $shift->id, (string) $pdfResponse->headers->get('content-disposition'));
+    }
 }
 
 

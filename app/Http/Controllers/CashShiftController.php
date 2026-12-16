@@ -6,6 +6,7 @@ use App\Models\CashShift;
 use App\Models\CashTransaction;
 use App\Services\CashService;
 use App\Support\BranchContext;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -54,7 +55,10 @@ class CashShiftController extends Controller
         }
 
         $summary = $this->cashService->calculateShiftSummary($currentShift);
-        $transactions = CashTransaction::where('cash_shift_id', $currentShift->id)->latest()->get();
+        $transactions = CashTransaction::with('reference')
+            ->where('cash_shift_id', $currentShift->id)
+            ->latest()
+            ->get();
 
         return view('cash-shifts.current', compact('currentShift', 'summary', 'transactions'));
     }
@@ -137,11 +141,31 @@ class CashShiftController extends Controller
     {
         $cashShift->load([
             'user',
+            'branch',
             'sales' => fn ($q) => $q->with(['customer', 'details.product.unit', 'payments'])->orderBy('transaction_date', 'asc'),
-            'transactions' => fn ($q) => $q->orderBy('transaction_date', 'asc'),
+            'transactions' => fn ($q) => $q->with('reference')->orderBy('transaction_date', 'asc'),
         ]);
         $summary = $this->cashService->calculateShiftSummary($cashShift);
 
         return view('cash-shifts.show', compact('cashShift', 'summary'));
+    }
+
+    public function downloadPdf(CashShift $cashShift)
+    {
+        $cashShift->load([
+            'user',
+            'branch',
+            'sales' => fn ($q) => $q->with(['customer', 'details.product.unit', 'payments'])->orderBy('transaction_date', 'asc'),
+            'transactions' => fn ($q) => $q->with('reference')->orderBy('transaction_date', 'asc'),
+        ]);
+        $summary = $this->cashService->calculateShiftSummary($cashShift);
+        $settings = BranchContext::storeProfile($cashShift->branch_id);
+
+        $pdf = Pdf::loadView('cash-shifts.show_pdf', compact('cashShift', 'summary', 'settings'))
+            ->setPaper('a4', 'portrait');
+
+        $filename = 'Rekonsiliasi-Shift-' . $cashShift->id . '-' . $cashShift->opened_at->format('Ymd-Hi') . '.pdf';
+
+        return $pdf->download($filename);
     }
 }

@@ -6,6 +6,8 @@
 @php
     $completedSales = $cashShift->sales->where('status', 'completed');
     $totalGrandTotal = (float) $completedSales->sum('grand_total');
+    $totalPaidAmount = (float) $completedSales->sum('paid_amount');
+    $totalChangeAmount = (float) $completedSales->sum('change_amount');
     $totalNetPaid = (float) $completedSales->sum(fn ($s) => min((float) $s->grand_total, (float) $s->paid_amount));
     $totalRemainingDebt = (float) $completedSales->sum(fn ($s) => max(0, (float) $s->grand_total - (float) $s->paid_amount));
 
@@ -79,7 +81,10 @@
                 @endif
             </p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('cash-shifts.pdf', $cashShift->id) }}" class="btn btn-danger btn-sm rounded-pill px-3 shadow-sm">
+                <i class="bi bi-file-earmark-pdf-fill me-1"></i> Download PDF
+            </a>
             <button onclick="window.print()" class="btn btn-primary-custom btn-sm rounded-pill px-3 shadow-sm">
                 <i class="bi bi-printer-fill me-1"></i> Cetak Bukti Closing & Rincian Penjualan
             </button>
@@ -132,6 +137,19 @@
                 <small class="text-muted d-block">Catatan Shift</small>
                 <div class="text-secondary small">{{ $cashShift->notes ?? '-' }}</div>
             </div>
+            <div class="col-6 col-md-3 border-top pt-2 mt-2">
+                <small class="text-muted d-block">Total Uang Dibayar</small>
+                <div class="fw-bold text-dark">Rp {{ number_format($totalPaidAmount, 0, ',', '.') }}</div>
+            </div>
+            <div class="col-6 col-md-3 border-top pt-2 mt-2">
+                <small class="text-muted d-block">Total Kembalian</small>
+                <div class="fw-bold text-warning-emphasis">Rp {{ number_format($totalChangeAmount, 0, ',', '.') }}</div>
+                @if(($summary['non_cash_change_amount'] ?? 0) > 0)
+                    <small class="text-muted" style="font-size: 0.7rem;">
+                        Tunai: Rp {{ number_format($summary['cash_change_amount'] ?? 0, 0, ',', '.') }} &bull; Non-Tunai: Rp {{ number_format($summary['non_cash_change_amount'], 0, ',', '.') }}
+                    </small>
+                @endif
+            </div>
         </div>
     </div>
 
@@ -162,6 +180,11 @@
                                     @if(($summary['shipping_cash_out'] ?? 0) > 0)
                                         <div class="small text-danger" style="font-size: 0.72rem;">
                                             <i class="bi bi-truck me-1"></i>Termasuk Talangan Ongkir Kurir dari Laci: Rp {{ number_format($summary['shipping_cash_out'], 0, ',', '.') }}
+                                        </div>
+                                    @endif
+                                    @if(($summary['change_cash_out'] ?? 0) > 0)
+                                        <div class="small text-danger" style="font-size: 0.72rem;">
+                                            <i class="bi bi-arrow-return-left me-1"></i>Termasuk Kembalian Tunai Pembayaran Non-Tunai/QRIS dari Laci: Rp {{ number_format($summary['change_cash_out'], 0, ',', '.') }}
                                         </div>
                                     @endif
                                 </td>
@@ -245,6 +268,14 @@
                                     <td class="text-end text-primary">Rp {{ number_format($totalGrandTotal, 0, ',', '.') }}</td>
                                     <td class="text-end text-success">Rp {{ number_format($totalNetPaid, 0, ',', '.') }}</td>
                                 </tr>
+                                <tr>
+                                    <td colspan="3" class="text-muted fw-semibold">Total Uang Dibayar Pelanggan:</td>
+                                    <td class="text-end text-dark">Rp {{ number_format($totalPaidAmount, 0, ',', '.') }}</td>
+                                </tr>
+                                <tr>
+                                    <td colspan="3" class="text-muted fw-semibold">Total Uang Kembalian:</td>
+                                    <td class="text-end text-warning-emphasis">Rp {{ number_format($totalChangeAmount, 0, ',', '.') }}</td>
+                                </tr>
                                 @if($totalRemainingDebt > 0)
                                     <tr>
                                         <td colspan="3" class="text-danger">Total Sisa Piutang (Belum Dibayar):</td>
@@ -275,14 +306,16 @@
                         <th>Rincian Item Produk Terjual</th>
                         <th style="width: 120px;" class="text-center">Metode & Status</th>
                         <th style="width: 115px;" class="text-end">Total Nota</th>
-                        <th style="width: 115px;" class="text-end">Dibayar</th>
+                        <th style="width: 115px;" class="text-end">Uang Dibayar</th>
+                        <th style="width: 105px;" class="text-end">Kembalian</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($cashShift->sales as $idx => $sale)
                         @php
-                            $netPaid = min((float) $sale->grand_total, (float) $sale->paid_amount);
-                            $remDebt = max(0, (float) $sale->grand_total - (float) $sale->paid_amount);
+                            $paidAmount = (float) $sale->paid_amount;
+                            $changeAmount = (float) $sale->change_amount;
+                            $remDebt = max(0, (float) $sale->grand_total - $paidAmount);
                         @endphp
                         <tr>
                             <td class="text-center">{{ $idx + 1 }}</td>
@@ -356,15 +389,22 @@
                                 Rp {{ number_format($sale->grand_total, 0, ',', '.') }}
                             </td>
                             <td class="text-end">
-                                <div class="fw-semibold text-success">Rp {{ number_format($netPaid, 0, ',', '.') }}</div>
+                                <div class="fw-semibold text-success">Rp {{ number_format($paidAmount, 0, ',', '.') }}</div>
                                 @if($remDebt > 0)
                                     <div class="small text-danger fw-bold">Hutang: Rp {{ number_format($remDebt, 0, ',', '.') }}</div>
+                                @endif
+                            </td>
+                            <td class="text-end">
+                                @if($changeAmount > 0)
+                                    <span class="fw-semibold text-warning-emphasis">Rp {{ number_format($changeAmount, 0, ',', '.') }}</span>
+                                @else
+                                    <span class="text-muted">-</span>
                                 @endif
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="text-center py-4 text-muted">
+                            <td colspan="8" class="text-center py-4 text-muted">
                                 Tidak ada transaksi penjualan selama shift ini.
                             </td>
                         </tr>
@@ -376,10 +416,13 @@
                             <td colspan="5" class="text-end">TOTAL PENJUALAN SHIFT:</td>
                             <td class="text-end text-primary">Rp {{ number_format($totalGrandTotal, 0, ',', '.') }}</td>
                             <td class="text-end text-success">
-                                Rp {{ number_format($totalNetPaid, 0, ',', '.') }}
+                                Rp {{ number_format($totalPaidAmount, 0, ',', '.') }}
                                 @if($totalRemainingDebt > 0)
                                     <div class="text-danger">Piutang: Rp {{ number_format($totalRemainingDebt, 0, ',', '.') }}</div>
                                 @endif
+                            </td>
+                            <td class="text-end text-warning-emphasis">
+                                Rp {{ number_format($totalChangeAmount, 0, ',', '.') }}
                             </td>
                         </tr>
                     </tfoot>
