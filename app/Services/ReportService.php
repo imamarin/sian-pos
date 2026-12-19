@@ -866,7 +866,7 @@ class ReportService
         $sales = $salesQuery->get();
 
         // Subsequent receivable payments (cicilan/pelunasan uang riil di luar DP awal & di luar potongan retur)
-        $subsequentPaymentsQuery = ReceivablePayment::query()
+        $subsequentPaymentsQuery = ReceivablePayment::with(['customer', 'user', 'allocations.sale'])
             ->whereBetween('payment_date', [$start, $end])
             ->where('payment_method', '!=', 'return')
             ->where(function ($q) {
@@ -1014,6 +1014,7 @@ class ReportService
         }
 
         // Tambahkan pelunasan/cicilan piutang lanjutan pada tanggal pembayaran diterima (Opsi B)
+        $repaymentsByDate = [];
         foreach ($subsequentPayments as $payment) {
             $dateKey = $payment->payment_date->format('Y-m-d');
             $initDay($dateKey);
@@ -1023,6 +1024,7 @@ class ReportService
 
             $addPaymentByMethod($dateKey, $method, $paidAmount);
             $dailyMap[$dateKey]['debt_repayment'] += $paidAmount;
+            $repaymentsByDate[$dateKey][] = $payment;
         }
 
         ksort($dailyMap);
@@ -1047,6 +1049,7 @@ class ReportService
 
         return [
             'records' => $records,
+            'repayments_by_date' => $repaymentsByDate,
             'summary' => [
                 'total_days' => $records->count(),
                 'total_transactions' => $totalTransactions,

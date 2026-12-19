@@ -149,8 +149,19 @@
                             <td class="text-end fw-semibold text-nowrap">
                                 Rp{{ number_format($row->pembayaran_real_kios, 0, ',', '.') }}
                                 @if($row->debt_repayment > 0)
-                                    <div class="small text-success fw-normal d-print-none" style="font-size: 0.7rem;" title="Termasuk pelunasan piutang pelanggan sebesar Rp{{ number_format($row->debt_repayment, 0, ',', '.') }}">
-                                        +Pelunasan Rp{{ number_format($row->debt_repayment, 0, ',', '.') }}
+                                    <div class="d-print-none mt-1">
+                                        <button
+                                            type="button"
+                                            class="btn btn-link p-0 text-success text-decoration-none fw-normal d-inline-flex align-items-center gap-1"
+                                            style="font-size: 0.72rem;"
+                                            data-date="{{ $row->date }}"
+                                            data-date-label="{{ $rowDate->format('d-m-Y') }}"
+                                            onclick="openDailyRepaymentsModal(this)"
+                                            title="Klik untuk melihat daftar pelunasan piutang tanggal {{ $rowDate->format('d-m-Y') }}"
+                                        >
+                                            <i class="bi bi-list-ul"></i>
+                                            <span class="text-decoration-underline">+Pelunasan Rp{{ number_format($row->debt_repayment, 0, ',', '.') }}</span>
+                                        </button>
                                     </div>
                                 @endif
                             </td>
@@ -231,5 +242,188 @@
         </table>
     </div>
 </div>
+
+<!-- Modal Daftar Pelunasan Piutang per Tanggal -->
+<div class="modal fade d-print-none" id="dailyRepaymentsModal" tabindex="-1" aria-labelledby="dailyRepaymentsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="dailyRepaymentsModalLabel">
+                        <i class="bi bi-cash-coin text-success me-1"></i> Daftar Pelunasan Piutang
+                    </h6>
+                    <small class="text-muted" id="dailyRepaymentsModalSub">Rincian pembayaran/cicilan piutang pelanggan yang masuk pada tanggal terpilih</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 40px;" class="text-center">#</th>
+                                <th style="width: 155px;">No. Kwitansi &amp; Jam</th>
+                                <th style="width: 170px;">Pelanggan</th>
+                                <th style="width: 95px;" class="text-center">Metode</th>
+                                <th>Nota yang Dilunasi / Catatan</th>
+                                <th style="width: 120px;">Petugas</th>
+                                <th style="width: 130px;" class="text-end">Total Bayar</th>
+                                <th style="width: 95px;" class="text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dailyRepaymentsModalBody">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr>
+                                <td colspan="6" class="text-end">TOTAL PELUNASAN TANGGAL INI:</td>
+                                <td class="text-end text-success" id="dailyRepaymentsModalTotal">Rp0</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top py-2">
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@php
+    $canManageReceivables = auth()->user()->hasPermission('receivables.manage');
+    $canViewSales = auth()->user()->hasPermission('sales.view') || auth()->user()->hasPermission('pos.access');
+    $repaymentsByDatePayload = [];
+
+    foreach (($repaymentsByDate ?? []) as $dKey => $pmtList) {
+        $repaymentsByDatePayload[$dKey] = collect($pmtList)->map(function ($pmt) use ($canManageReceivables, $canViewSales) {
+            return [
+                'id' => $pmt->id,
+                'payment_number' => $pmt->payment_number,
+                'time' => $pmt->payment_date ? $pmt->payment_date->format('H:i') : '-',
+                'customer_name' => $pmt->customer?->name ?? 'Pelanggan',
+                'customer_code' => $pmt->customer?->code ?? '',
+                'customer_url' => ($canManageReceivables && $pmt->customer_id)
+                    ? route('receivables.show', ['customer' => $pmt->customer_id], false)
+                    : null,
+                'payment_method' => strtoupper((string) ($pmt->payment_method ?? 'cash')),
+                'total_paid' => (float) $pmt->total_paid,
+                'notes' => $pmt->notes ?? '',
+                'user_name' => $pmt->user?->name ?? 'Admin',
+                'receipt_url' => $canManageReceivables
+                    ? route('receivables.payment.receipt', ['payment' => $pmt->id], false)
+                    : null,
+                'proof_url' => ($canManageReceivables && $pmt->payment_proof)
+                    ? route('receivables.payment.proof', ['payment' => $pmt->id], false)
+                    : null,
+                'proof_is_pdf' => $pmt->isPaymentProofPdf(),
+                'allocations' => $pmt->allocations->map(function ($alloc) use ($canViewSales) {
+                    return [
+                        'invoice_number' => $alloc->sale?->invoice_number ?? ('#' . $alloc->sale_id),
+                        'amount' => (float) $alloc->amount,
+                        'sale_url' => ($canViewSales && $alloc->sale_id)
+                            ? route('sales.show', ['sale' => $alloc->sale_id], false)
+                            : null,
+                    ];
+                })->values()->all(),
+            ];
+        })->values()->all();
+    }
+@endphp
+
+@push('scripts')
+<script>
+    const dailyRepaymentsMap = @json($repaymentsByDatePayload);
+
+    function escapeIncomeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str ?? '';
+        return div.innerHTML;
+    }
+
+    function formatIncomeRupiah(val) {
+        return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(Number(val) || 0));
+    }
+
+    function openDailyRepaymentsModal(btn) {
+        const dateKey = btn.getAttribute('data-date');
+        const dateLabel = btn.getAttribute('data-date-label') || dateKey;
+        const rows = dailyRepaymentsMap[dateKey] || [];
+
+        document.getElementById('dailyRepaymentsModalLabel').innerHTML =
+            `<i class="bi bi-cash-coin text-success me-1"></i> Daftar Pelunasan Piutang — ${escapeIncomeHtml(dateLabel)}`;
+        document.getElementById('dailyRepaymentsModalSub').textContent =
+            `${rows.length} transaksi pelunasan / cicilan piutang pelanggan pada tanggal ${dateLabel}`;
+
+        const tbody = document.getElementById('dailyRepaymentsModalBody');
+        const totalEl = document.getElementById('dailyRepaymentsModalTotal');
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">Tidak ada rincian pelunasan piutang pada tanggal ini.</td></tr>';
+            totalEl.textContent = 'Rp0';
+        } else {
+            let grandTotal = 0;
+            tbody.innerHTML = rows.map((pmt, idx) => {
+                grandTotal += Number(pmt.total_paid) || 0;
+
+                const customerHtml = pmt.customer_url
+                    ? `<a href="${pmt.customer_url}" class="fw-semibold text-dark text-decoration-none">${escapeIncomeHtml(pmt.customer_name)}</a>`
+                    : `<span class="fw-semibold text-dark">${escapeIncomeHtml(pmt.customer_name)}</span>`;
+
+                const customerCodeHtml = pmt.customer_code
+                    ? `<div class="text-muted font-monospace" style="font-size: 0.7rem;">${escapeIncomeHtml(pmt.customer_code)}</div>`
+                    : '';
+
+                const allocsHtml = (pmt.allocations || []).map(a => {
+                    const invHtml = a.sale_url
+                        ? `<a href="${a.sale_url}" class="font-monospace text-decoration-none">${escapeIncomeHtml(a.invoice_number)}</a>`
+                        : `<span class="font-monospace">${escapeIncomeHtml(a.invoice_number)}</span>`;
+                    return `<div>${invHtml}: <strong class="text-dark">${formatIncomeRupiah(a.amount)}</strong></div>`;
+                }).join('');
+
+                const notesHtml = pmt.notes
+                    ? `<div class="text-muted mt-1" style="font-size: 0.72rem;">Catatan: ${escapeIncomeHtml(pmt.notes)}</div>`
+                    : '';
+
+                let actionsHtml = '';
+                if (pmt.proof_url) {
+                    const proofIcon = pmt.proof_is_pdf
+                        ? 'bi-file-earmark-pdf-fill text-danger'
+                        : 'bi-image text-primary';
+                    actionsHtml += `<a href="${pmt.proof_url}" target="_blank" class="btn btn-light border btn-sm py-0 px-2" title="Lihat Bukti Pembayaran"><i class="bi ${proofIcon}"></i></a>`;
+                }
+                if (pmt.receipt_url) {
+                    actionsHtml += `<a href="${pmt.receipt_url}" target="_blank" class="btn btn-light border btn-sm py-0 px-2" title="Cetak Kwitansi"><i class="bi bi-printer"></i></a>`;
+                }
+                if (!actionsHtml) {
+                    actionsHtml = '<span class="text-muted">-</span>';
+                }
+
+                return `
+                    <tr>
+                        <td class="text-center text-muted">${idx + 1}</td>
+                        <td>
+                            <div class="fw-bold font-monospace text-primary">${escapeIncomeHtml(pmt.payment_number)}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-clock me-1"></i>${escapeIncomeHtml(pmt.time)}</div>
+                        </td>
+                        <td>${customerHtml}${customerCodeHtml}</td>
+                        <td class="text-center"><span class="badge bg-secondary-subtle text-secondary">${escapeIncomeHtml(pmt.payment_method)}</span></td>
+                        <td>${allocsHtml || '<span class="text-muted">-</span>'}${notesHtml}</td>
+                        <td class="text-muted">${escapeIncomeHtml(pmt.user_name)}</td>
+                        <td class="text-end fw-bold text-success text-nowrap">${formatIncomeRupiah(pmt.total_paid)}</td>
+                        <td class="text-center"><div class="d-inline-flex gap-1">${actionsHtml}</div></td>
+                    </tr>
+                `;
+            }).join('');
+
+            totalEl.textContent = formatIncomeRupiah(grandTotal);
+        }
+
+        const modalEl = document.getElementById('dailyRepaymentsModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+</script>
+@endpush
 @endsection
 

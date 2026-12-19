@@ -554,6 +554,7 @@ class ReportController extends Controller
 
         return view('reports.income', [
             'records' => $data['records'],
+            'repaymentsByDate' => $data['repayments_by_date'] ?? [],
             'summary' => $data['summary'],
             'period' => $period,
             'start' => $start,

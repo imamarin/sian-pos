@@ -2748,6 +2748,76 @@ class DebtSystemTest extends TestCase
         $this->assertEquals(17.5, (float) $prodA->fresh()->stock);
         $this->assertEquals(13.75, (float) $prodB->fresh()->stock);
     }
+
+    public function test_income_report_clickable_repayment_badge_provides_daily_repayment_list(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $customer = Customer::firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 100000, 'cost_price' => 50000]);
+
+        $day1 = now()->subDays(2)->startOfDay()->addHours(10);
+        $day2 = now()->subDay()->startOfDay()->addHours(14);
+        $day2Key = $day2->format('Y-m-d');
+
+        // 1. Debt sale on Day 1 (Rp 200.000, no DP)
+        $res = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 100000,
+                'subtotal' => 200000,
+                'discount' => 0,
+            ]],
+            'customer_id' => $customer->id,
+            'tax_percentage' => 0,
+            'paid_amount' => 0,
+            'payment_method' => 'debt',
+        ])->assertStatus(200);
+
+        $sale = Sale::findOrFail($res->json('sale_id'));
+        $sale->update(['transaction_date' => $day1]);
+
+        // 2. Two repayments on Day 2 (Rp 75.000 Cash + Rp 50.000 Transfer = Rp 125.000)
+        $this->actingAs($admin)->post(route('receivables.pay', $customer->id), [
+            'amount' => '75000',
+            'payment_method' => 'cash',
+            'payment_date' => $day2->format('Y-m-d H:i:s'),
+            'notes' => 'Cicilan tunai hari kedua',
+        ])->assertRedirect(route('receivables.show', $customer->id));
+
+        $pmt1 = \App\Models\ReceivablePayment::latest('id')->firstOrFail();
+
+        $this->actingAs($admin)->post(route('receivables.pay', $customer->id), [
+            'amount' => '50000',
+            'payment_method' => 'transfer',
+            'payment_date' => $day2->copy()->addMinutes(30)->format('Y-m-d H:i:s'),
+            'notes' => 'Cicilan transfer hari kedua',
+        ])->assertRedirect(route('receivables.show', $customer->id));
+
+        $pmt2 = \App\Models\ReceivablePayment::latest('id')->firstOrFail();
+
+        // Verify ReportService groups repayments by date
+        $report = app(\App\Services\ReportService::class)->getIncomeReport($day1->copy()->startOfDay(), now()->endOfDay());
+        $this->assertArrayHasKey($day2Key, $report['repayments_by_date']);
+        $this->assertCount(2, $report['repayments_by_date'][$day2Key]);
+
+        // Verify income report view renders clickable trigger + modal + both repayment numbers for that date
+        $this->actingAs($admin)->get(route('reports.income', [
+            'period' => 'custom',
+            'start_date' => $day1->format('Y-m-d'),
+            'end_date' => now()->format('Y-m-d'),
+        ]))
+            ->assertStatus(200)
+            ->assertSee('openDailyRepaymentsModal(this)', false)
+            ->assertSee('data-date="' . $day2Key . '"', false)
+            ->assertSee('+Pelunasan Rp125.000')
+            ->assertSee('id="dailyRepaymentsModal"', false)
+            ->assertSee($pmt1->payment_number)
+            ->assertSee($pmt2->payment_number)
+            ->assertSee('Cicilan tunai hari kedua')
+            ->assertSee('Cicilan transfer hari kedua');
+    }
 }
 
 
