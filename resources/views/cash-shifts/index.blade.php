@@ -15,7 +15,7 @@
                     <span class="spinner-grow spinner-grow-sm" role="status"></span>
                     Kelola Shift Kasir Aktif
                 </a>
-            @else
+            @elseif(auth()->user()->hasPermission(['shifts.manage', 'pos.access']))
                 <button type="button" class="btn btn-primary-custom d-flex align-items-center gap-1 shadow-sm" data-bs-toggle="modal" data-bs-target="#openShiftModal">
                     <i class="bi bi-wallet2"></i> Buka Shift Kasir Baru
                 </button>
@@ -50,6 +50,52 @@
             </div>
         </div>
     @endif
+
+    <!-- Ringkasan & Filter Uang Lebih Shift -->
+    @if(($overageStats['total_count'] ?? 0) > 0)
+        <div class="alert {{ ($overageStats['unacknowledged_count'] ?? 0) > 0 ? 'alert-primary' : 'alert-light border' }} rounded-3 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+            <div class="small">
+                <i class="bi bi-cash-coin text-primary me-1"></i>
+                <strong>Informasi Uang Lebih Shift:</strong>
+                Tercatat <strong>{{ $overageStats['total_count'] }} shift</strong> dengan total kelebihan uang
+                <strong class="text-primary">+Rp {{ number_format($overageStats['total_amount'], 0, ',', '.') }}</strong>.
+                @if(($overageStats['unacknowledged_count'] ?? 0) > 0)
+                    <span class="badge bg-primary ms-1">
+                        {{ $overageStats['unacknowledged_count'] }} belum diketahui (+Rp {{ number_format($overageStats['unacknowledged_amount'], 0, ',', '.') }})
+                    </span>
+                @else
+                    <span class="badge bg-success-subtle text-success border border-success-subtle ms-1">Semua sudah diketahui</span>
+                @endif
+            </div>
+            <div class="d-flex flex-wrap gap-1 flex-shrink-0">
+                <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged']) }}" class="btn btn-sm {{ ($filter ?? 'all') === 'unacknowledged' ? 'btn-primary' : 'btn-outline-primary' }} rounded-pill px-3">
+                    Belum Diketahui ({{ $overageStats['unacknowledged_count'] }})
+                </a>
+                <a href="{{ route('cash-shifts.index', ['filter' => 'overage']) }}" class="btn btn-sm {{ ($filter ?? 'all') === 'overage' ? 'btn-primary' : 'btn-outline-secondary' }} rounded-pill px-3">
+                    Semua Uang Lebih ({{ $overageStats['total_count'] }})
+                </a>
+            </div>
+        </div>
+    @endif
+
+    <!-- Filter Pills -->
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <a href="{{ route('cash-shifts.index') }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'all' ? 'btn-primary-custom' : 'btn-light border text-dark' }}">
+            Semua Shift
+        </a>
+        <a href="{{ route('cash-shifts.index', ['filter' => 'overage']) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'overage' ? 'btn-primary' : 'btn-light border text-primary' }}">
+            <i class="bi bi-plus-circle me-1"></i> Ada Uang Lebih (+)
+        </a>
+        <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged']) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'unacknowledged' ? 'btn-warning text-dark fw-semibold' : 'btn-light border text-dark' }}">
+            <i class="bi bi-bell me-1"></i> Uang Lebih Belum Diketahui
+            @if(($overageStats['unacknowledged_count'] ?? 0) > 0)
+                <span class="badge bg-danger rounded-pill ms-1">{{ $overageStats['unacknowledged_count'] }}</span>
+            @endif
+        </a>
+        <a href="{{ route('cash-shifts.index', ['filter' => 'shortage']) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'shortage' ? 'btn-danger' : 'btn-light border text-danger' }}">
+            <i class="bi bi-dash-circle me-1"></i> Ada Uang Kurang (-)
+        </a>
+    </div>
 
     <!-- Shift History Table -->
     <div class="card card-custom">
@@ -89,7 +135,23 @@
                                 @elseif($shift->difference == 0)
                                     <span class="badge bg-success-subtle text-success">Cocok (Rp 0)</span>
                                 @elseif($shift->difference > 0)
-                                    <span class="badge bg-primary-subtle text-primary">+Rp {{ number_format($shift->difference, 0, ',', '.') }}</span>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">+Rp {{ number_format($shift->difference, 0, ',', '.') }}</span>
+                                    @if($shift->overage_reason || $shift->overage_notes)
+                                        <div class="text-muted text-truncate mx-auto mt-1" style="font-size: 0.7rem; max-width: 170px;" title="{{ trim(($shift->overage_reason ?? '') . ($shift->overage_notes ? ' - ' . $shift->overage_notes : ''), ' -') }}">
+                                            {{ $shift->overage_reason ?: $shift->overage_notes }}
+                                        </div>
+                                    @endif
+                                    <div class="mt-1">
+                                        @if($shift->isOverageAcknowledged())
+                                            <span class="badge bg-success-subtle text-success" style="font-size: 0.65rem;" title="Diketahui oleh {{ $shift->overageAcknowledgedBy?->name }} pada {{ $shift->overage_acknowledged_at?->format('d/m/Y H:i') }}">
+                                                <i class="bi bi-check2-all"></i> Sudah Diketahui
+                                            </span>
+                                        @else
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.65rem;">
+                                                <i class="bi bi-bell-fill"></i> Belum Diketahui
+                                            </span>
+                                        @endif
+                                    </div>
                                 @else
                                     <span class="badge bg-danger-subtle text-danger">-Rp {{ number_format(abs($shift->difference), 0, ',', '.') }}</span>
                                 @endif

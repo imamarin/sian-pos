@@ -3099,6 +3099,95 @@ class DebtSystemTest extends TestCase
 
         $this->assertEquals(300000.0, (float) $walletService->getWalletsSummary()['wallets']->firstWhere('key', 'sdm')->balance);
     }
+
+    public function test_cash_shift_overage_is_recorded_notified_on_dashboard_and_acknowledged(): void
+    {
+        $owner = User::where('username', 'owner')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+
+        // 1. Kasir opens shift with Rp 100.000
+        $this->actingAs($kasir)->post(route('cash-shifts.open'), [
+            'opening_cash' => '100000',
+            'notes' => 'Shift Pagi Kasir',
+        ]);
+        $shift = $kasir->fresh()->currentOpenShift;
+        $this->assertNotNull($shift);
+
+        // Current shift screen has optional overage info section
+        $this->actingAs($kasir)->get(route('cash-shifts.current'))
+            ->assertStatus(200)
+            ->assertSee('id="overageInfoSection"', false)
+            ->assertSee('Penyebab Uang Lebih (Opsional)');
+
+        // 2. Kasir closes shift with Rp 115.000 (+Rp 15.000 overage) with optional reason & note
+        $this->actingAs($kasir)->post(route('cash-shifts.close'), [
+            'cash_shift_id' => $shift->id,
+            'closing_cash_actual' => '115.000',
+            'notes' => 'Closing sore',
+            'overage_reason' => 'Kembalian Tidak Diambil Pelanggan',
+            'overage_notes' => 'Pelanggan buru-buru tidak ambil kembalian 15rb',
+        ])->assertRedirect(route('cash-shifts.show', $shift->id));
+
+        $shift->refresh();
+        $this->assertEquals(15000.0, (float) $shift->difference);
+        $this->assertEquals('Kembalian Tidak Diambil Pelanggan', $shift->overage_reason);
+        $this->assertEquals('Pelanggan buru-buru tidak ambil kembalian 15rb', $shift->overage_notes);
+        $this->assertNull($shift->overage_acknowledged_at);
+
+        // 3. Dashboard notifies Owner, but NOT Kasir
+        $this->actingAs($owner)->get(route('dashboard'))
+            ->assertStatus(200)
+            ->assertSee('Informasi Uang Lebih Tutup Shift Kasir')
+            ->assertSee('+Rp 15.000')
+            ->assertSee('Kembalian Tidak Diambil Pelanggan');
+
+        $this->actingAs($kasir)->get(route('dashboard'))
+            ->assertStatus(200)
+            ->assertDontSee('Informasi Uang Lebih Tutup Shift Kasir');
+
+        // 4. Shift list filter & audit detail + PDF display overage info
+        $this->actingAs($owner)->get(route('cash-shifts.index', ['filter' => 'unacknowledged']))
+            ->assertStatus(200)
+            ->assertSee('+Rp 15.000')
+            ->assertSee('Belum Diketahui');
+
+        $this->actingAs($owner)->get(route('cash-shifts.show', $shift->id))
+            ->assertStatus(200)
+            ->assertSee('Informasi Kelebihan Uang Shift (+Rp 15.000)')
+            ->assertSee('Tandai Sudah Diketahui');
+
+        $this->actingAs($owner)->get(route('cash-shifts.pdf', $shift->id))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 5. Kasir cannot acknowledge (403); Owner acknowledges -> Dashboard alert clears
+        $this->actingAs($kasir)->post(route('cash-shifts.acknowledge-overage', $shift->id))
+            ->assertStatus(403);
+
+        $this->actingAs($owner)->post(route('cash-shifts.acknowledge-overage', $shift->id))
+            ->assertRedirect();
+
+        $shift->refresh();
+        $this->assertNotNull($shift->overage_acknowledged_at);
+        $this->assertEquals($owner->id, $shift->overage_acknowledged_by);
+
+        $this->actingAs($owner)->get(route('dashboard'))
+            ->assertStatus(200)
+            ->assertDontSee('Informasi Uang Lebih Tutup Shift Kasir');
+
+        // 6. Overage reason/notes are strictly optional when closing a second shift with overage
+        $this->actingAs($kasir)->post(route('cash-shifts.open'), ['opening_cash' => '50000']);
+        $shift2 = $kasir->fresh()->currentOpenShift;
+        $this->actingAs($kasir)->post(route('cash-shifts.close'), [
+            'cash_shift_id' => $shift2->id,
+            'closing_cash_actual' => '55000',
+        ])->assertRedirect(route('cash-shifts.show', $shift2->id))
+          ->assertSessionHasNoErrors();
+
+        $shift2->refresh();
+        $this->assertEquals(5000.0, (float) $shift2->difference);
+        $this->assertNull($shift2->overage_reason);
+    }
 }
 
 

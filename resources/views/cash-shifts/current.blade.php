@@ -113,6 +113,38 @@
                     <input type="text" name="notes" class="form-control" placeholder="Catatan shift, kendala transaksi kasir, dll.">
                 </div>
 
+                <!-- Informasi Uang Lebih (Otomatis muncul saat Selisih > 0, bersifat opsional) -->
+                <div class="col-12 d-none" id="overageInfoSection">
+                    <div class="p-3 rounded-3 border border-primary bg-primary bg-opacity-10">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="fw-bold text-primary small">
+                                <i class="bi bi-info-circle-fill me-1"></i> Informasi Uang Lebih Kasir (<span id="overageAmountLabel">+Rp 0</span>)
+                            </span>
+                            <span class="badge bg-white text-primary border border-primary-subtle">Opsional</span>
+                        </div>
+                        <p class="text-muted mb-2" style="font-size: 0.78rem;">
+                            Kelebihan uang ini akan tercatat otomatis di database dan diinformasikan ke Owner/Admin. Anda dapat menambahkan penyebab/keterangan di bawah ini jika diketahui.
+                        </p>
+                        <div class="row g-2">
+                            <div class="col-12 col-md-5">
+                                <label class="form-label small fw-semibold mb-1">Penyebab Uang Lebih (Opsional)</label>
+                                <select name="overage_reason" id="overageReasonInput" class="form-select form-select-sm bg-white">
+                                    <option value="">-- Pilih Penyebab (Opsional) --</option>
+                                    <option value="Kembalian Tidak Diambil Pelanggan">Kembalian Tidak Diambil Pelanggan</option>
+                                    <option value="Pembulatan / Tip Pelanggan">Pembulatan / Tip Pelanggan</option>
+                                    <option value="Transaksi Belum Tercatat di POS">Transaksi Belum Tercatat di POS</option>
+                                    <option value="Selisih Hitung Modal / Kembalian">Selisih Hitung Modal / Kembalian</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-12 col-md-7">
+                                <label class="form-label small fw-semibold mb-1">Keterangan Tambahan Uang Lebih (Opsional)</label>
+                                <input type="text" name="overage_notes" id="overageNotesInput" class="form-control form-control-sm bg-white" maxlength="500" placeholder="Contoh: Kembalian Rp 5.000 tidak diambil pelanggan...">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="col-12 mt-3 pt-3 border-top d-flex justify-content-end">
                     <button type="button" class="btn btn-danger px-4 py-2 fw-bold shadow-sm rounded-pill d-flex align-items-center gap-2" onclick="openConfirmCloseModal()">
                         <i class="bi bi-lock-fill"></i> Tutup Shift & Simpan Rekonsiliasi
@@ -272,6 +304,10 @@
                         <span class="fw-semibold small">Status Selisih Kas:</span>
                         <span class="fw-bold" id="modalDiffCashDisplay">Rp 0</span>
                     </div>
+                    <div id="modalOverageInfoBox" class="d-none mt-2 pt-2 border-top border-secondary-subtle small text-primary">
+                        <div><i class="bi bi-megaphone-fill me-1"></i> <strong>Uang Lebih akan tercatat &amp; diinformasikan ke Owner/Admin.</strong></div>
+                        <div class="text-muted mt-1" id="modalOverageDetailText"></div>
+                    </div>
                 </div>
 
                 <div class="alert alert-warning d-flex align-items-center gap-2 py-2 px-3 small mb-0 rounded-3">
@@ -310,15 +346,22 @@
         const diff = actualVal - expectedCash;
         const badge = document.getElementById('diffBadgeText');
 
+        const overageSection = document.getElementById('overageInfoSection');
+        const overageAmountLabel = document.getElementById('overageAmountLabel');
+
         if (diff === 0) {
             badge.innerText = 'Cocok (Rp 0)';
             badge.className = 'fw-bold fs-5 text-success';
+            if (overageSection) overageSection.classList.add('d-none');
         } else if (diff > 0) {
             badge.innerText = 'Lebih: +Rp ' + formatRupiah(diff);
             badge.className = 'fw-bold fs-5 text-primary';
+            if (overageSection) overageSection.classList.remove('d-none');
+            if (overageAmountLabel) overageAmountLabel.innerText = '+Rp ' + formatRupiah(diff);
         } else {
             badge.innerText = 'Kurang: -Rp ' + formatRupiah(Math.abs(diff));
             badge.className = 'fw-bold fs-5 text-danger';
+            if (overageSection) overageSection.classList.add('d-none');
         }
         return { actualVal, diff };
     }
@@ -337,15 +380,31 @@
         document.getElementById('modalActualCashDisplay').innerText = 'Rp ' + formatRupiah(actualVal);
         
         const modalDiffDisplay = document.getElementById('modalDiffCashDisplay');
+        const modalOverageBox = document.getElementById('modalOverageInfoBox');
+        const modalOverageDetail = document.getElementById('modalOverageDetailText');
+
         if (diff === 0) {
             modalDiffDisplay.innerText = 'Cocok (Rp 0)';
             modalDiffDisplay.className = 'fw-bold text-success';
+            if (modalOverageBox) modalOverageBox.classList.add('d-none');
         } else if (diff > 0) {
             modalDiffDisplay.innerText = '+Rp ' + formatRupiah(diff) + ' (Kelebihan)';
             modalDiffDisplay.className = 'fw-bold text-primary';
+            if (modalOverageBox) {
+                const reason = (document.getElementById('overageReasonInput')?.value || '').trim();
+                const oNotes = (document.getElementById('overageNotesInput')?.value || '').trim();
+                const parts = [];
+                if (reason) parts.push('Penyebab: ' + reason);
+                if (oNotes) parts.push('Catatan: ' + oNotes);
+                if (modalOverageDetail) {
+                    modalOverageDetail.innerText = parts.length > 0 ? parts.join(' • ') : 'Tanpa keterangan tambahan (opsional).';
+                }
+                modalOverageBox.classList.remove('d-none');
+            }
         } else {
             modalDiffDisplay.innerText = '-Rp ' + formatRupiah(Math.abs(diff)) + ' (Kekurangan)';
             modalDiffDisplay.className = 'fw-bold text-danger';
+            if (modalOverageBox) modalOverageBox.classList.add('d-none');
         }
 
         if (!confirmModal) {

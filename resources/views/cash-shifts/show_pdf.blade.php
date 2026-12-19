@@ -253,6 +253,30 @@
         </tr>
     </table>
 
+    <!-- Informasi Kelebihan Uang Shift (jika ada) -->
+    @if($cashShift->hasOverage())
+        <table class="summary-table" style="border: 1.5px solid #2563eb;">
+            <tr>
+                <td style="background: #eff6ff;">
+                    <strong class="text-primary">INFORMASI KELEBIHAN UANG SHIFT: +Rp {{ number_format($cashShift->difference, 0, ',', '.') }}</strong><br>
+                    <span>Penyebab: <strong>{{ $cashShift->overage_reason ?: '-' }}</strong></span>
+                    @if($cashShift->overage_notes)
+                        &nbsp;&bull;&nbsp; <span>Keterangan Kasir: {{ $cashShift->overage_notes }}</span>
+                    @endif
+                    <br>
+                    <span class="text-muted">
+                        Status Konfirmasi:
+                        @if($cashShift->isOverageAcknowledged())
+                            <strong>Sudah Diketahui</strong> oleh {{ $cashShift->overageAcknowledgedBy?->name ?? 'Admin' }} ({{ $cashShift->overage_acknowledged_at->format('d/m/Y H:i') }})
+                        @else
+                            <strong>Belum Diketahui / Menunggu Konfirmasi Owner/Admin</strong>
+                        @endif
+                    </span>
+                </td>
+            </tr>
+        </table>
+    @endif
+
     <!-- 1. Rekonsiliasi Kas Laci Fisik -->
     <div class="section-title">1. Rekonsiliasi Kas Laci Fisik</div>
     <table class="data-table">

@@ -179,11 +179,23 @@ class CashService
     /**
      * Close a cashier shift with physical cash count.
      */
-    public function closeShift(CashShift $shift, float $actualCash, ?string $notes = null): CashShift
-    {
+    public function closeShift(
+        CashShift $shift,
+        float $actualCash,
+        ?string $notes = null,
+        ?string $overageReason = null,
+        ?string $overageNotes = null
+    ): CashShift {
         $summary = $this->calculateShiftSummary($shift);
         $expectedCash = $summary['expected_cash'];
         $difference = $actualCash - $expectedCash;
+
+        $cleanOverageReason = ($difference > 0 && trim((string) $overageReason) !== '')
+            ? trim((string) $overageReason)
+            : null;
+        $cleanOverageNotes = ($difference > 0 && trim((string) $overageNotes) !== '')
+            ? trim((string) $overageNotes)
+            : null;
 
         $shift->update([
             'closing_cash_system' => $expectedCash,
@@ -192,19 +204,31 @@ class CashService
             'closed_at' => Carbon::now(),
             'status' => 'closed',
             'notes' => $notes ?? $shift->notes,
+            'overage_reason' => $cleanOverageReason,
+            'overage_notes' => $cleanOverageNotes,
         ]);
 
         $diffText = $difference == 0
             ? 'Sesuai (Rp 0)'
             : (($difference > 0 ? '+' : '-') . 'Rp ' . number_format(abs($difference), 0, ',', '.'));
 
+        $extraOverageLog = $difference > 0 && ($cleanOverageReason || $cleanOverageNotes)
+            ? ' | Info Uang Lebih: ' . trim(($cleanOverageReason ?? '') . ($cleanOverageNotes ? ' - ' . $cleanOverageNotes : ''), ' -')
+            : '';
+
         ActivityLogger::log(
             module: 'cash',
             action: 'closed',
-            description: "Menutup Shift Kasir #{$shift->id} (Sistem: Rp " . number_format($expectedCash, 0, ',', '.') . ', Aktual: Rp ' . number_format($actualCash, 0, ',', '.') . ", Selisih: {$diffText})",
+            description: "Menutup Shift Kasir #{$shift->id} (Sistem: Rp " . number_format($expectedCash, 0, ',', '.') . ', Aktual: Rp ' . number_format($actualCash, 0, ',', '.') . ", Selisih: {$diffText}){$extraOverageLog}",
             subject: $shift,
             oldValues: ['expected_cash' => $expectedCash],
-            newValues: ['actual_cash' => $actualCash, 'difference' => $difference, 'notes' => $notes],
+            newValues: [
+                'actual_cash' => $actualCash,
+                'difference' => $difference,
+                'notes' => $notes,
+                'overage_reason' => $cleanOverageReason,
+                'overage_notes' => $cleanOverageNotes,
+            ],
             branchId: $shift->branch_id
         );
 

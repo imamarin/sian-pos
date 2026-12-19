@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\CashShift;
 use App\Models\CashTransaction;
 use App\Services\CashService;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,19 +22,41 @@ class CashShiftController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
+        $filter = $request->input('filter', 'all');
 
-        $query = CashShift::with(['user', 'branch'])->latest('opened_at');
-        BranchContext::applyScope($query);
+        $baseQuery = CashShift::query();
+        BranchContext::applyScope($baseQuery);
 
-        // Non-superadmin / non-owner can only see their own shifts
+        // Non-superadmin / non-owner / non-admin can only see their own shifts
         if (!$user->hasRole(['super-admin', 'admin', 'owner'])) {
-            $query->where('user_id', $user->id);
+            $baseQuery->where('user_id', $user->id);
         }
 
-        $shifts = $query->paginate(15);
+        // Ringkasan uang lebih shift
+        $overageBase = (clone $baseQuery)->where('status', 'closed')->where('difference', '>', 0);
+        $overageStats = [
+            'total_count' => (int) (clone $overageBase)->count(),
+            'total_amount' => (float) (clone $overageBase)->sum('difference'),
+            'unacknowledged_count' => (int) (clone $overageBase)->whereNull('overage_acknowledged_at')->count(),
+            'unacknowledged_amount' => (float) (clone $overageBase)->whereNull('overage_acknowledged_at')->sum('difference'),
+        ];
+
+        $query = (clone $baseQuery)
+            ->with(['user', 'branch', 'overageAcknowledgedBy'])
+            ->latest('opened_at');
+
+        if ($filter === 'overage') {
+            $query->where('status', 'closed')->where('difference', '>', 0);
+        } elseif ($filter === 'unacknowledged') {
+            $query->where('status', 'closed')->where('difference', '>', 0)->whereNull('overage_acknowledged_at');
+        } elseif ($filter === 'shortage') {
+            $query->where('status', 'closed')->where('difference', '<', 0);
+        }
+
+        $shifts = $query->paginate(15)->withQueryString();
         $currentShift = $user->currentOpenShift;
 
-        return view('cash-shifts.index', compact('shifts', 'currentShift'));
+        return view('cash-shifts.index', compact('shifts', 'currentShift', 'filter', 'overageStats'));
     }
 
     public function current(Request $request)
@@ -102,6 +126,8 @@ class CashShiftController extends Controller
             'cash_shift_id' => ['nullable', 'exists:cash_shifts,id'],
             'closing_cash_actual' => ['required', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
+            'overage_reason' => ['nullable', 'string', 'max:120'],
+            'overage_notes' => ['nullable', 'string', 'max:500'],
         ], [
             'closing_cash_actual.required' => 'Penghitungan fisik uang tunai di laci wajib diisi.',
             'closing_cash_actual.numeric' => 'Nominal uang fisik harus berupa angka yang valid.',
@@ -128,13 +154,54 @@ class CashShiftController extends Controller
         }
 
         try {
-            $shift = $this->cashService->closeShift($currentShift, (float) $validated['closing_cash_actual'], $validated['notes'] ?? null);
+            $shift = $this->cashService->closeShift(
+                $currentShift,
+                (float) $validated['closing_cash_actual'],
+                $validated['notes'] ?? null,
+                $validated['overage_reason'] ?? null,
+                $validated['overage_notes'] ?? null
+            );
+
+            $successMsg = 'Sesi shift kasir berhasil ditutup (Closing). Riwayat rekonsiliasi kas telah tersimpan rapi.';
+            if ((float) $shift->difference > 0) {
+                $successMsg .= ' Informasi uang lebih (+Rp ' . number_format((float) $shift->difference, 0, ',', '.') . ') telah tercatat dan diinformasikan ke Owner/Admin.';
+            }
 
             return redirect()->route('cash-shifts.show', $shift->id)
-                ->with('success', 'Sesi shift kasir berhasil ditutup (Closing). Riwayat rekonsiliasi kas telah tersimpan rapi.');
+                ->with('success', $successMsg);
         } catch (Exception $e) {
             return back()->with('error', 'Gagal menutup shift: ' . $e->getMessage());
         }
+    }
+
+    public function acknowledgeOverage(Request $request, CashShift $cashShift)
+    {
+        $user = Auth::user();
+        if (!$user || !$user->hasRole(['super-admin', 'owner', 'admin'])) {
+            abort(403, 'Hanya Owner, Super Admin, atau Admin yang dapat menandai informasi uang lebih shift.');
+        }
+
+        if (!$cashShift->hasOverage()) {
+            return back()->with('info', 'Shift ini tidak memiliki catatan uang lebih.');
+        }
+
+        if (!$cashShift->isOverageAcknowledged()) {
+            $cashShift->update([
+                'overage_acknowledged_at' => Carbon::now(),
+                'overage_acknowledged_by' => $user->id,
+            ]);
+
+            ActivityLogger::log(
+                module: 'cash',
+                action: 'updated',
+                description: "Menandai informasi uang lebih Shift #{$cashShift->id} (+Rp " . number_format((float) $cashShift->difference, 0, ',', '.') . ') sudah diketahui',
+                subject: $cashShift,
+                newValues: ['overage_acknowledged_by' => $user->name],
+                branchId: $cashShift->branch_id
+            );
+        }
+
+        return back()->with('success', "Informasi uang lebih Shift #{$cashShift->id} telah ditandai sudah diketahui.");
     }
 
     public function show(CashShift $cashShift)
@@ -142,6 +209,7 @@ class CashShiftController extends Controller
         $cashShift->load([
             'user',
             'branch',
+            'overageAcknowledgedBy',
             'sales' => fn ($q) => $q->with(['customer', 'details.product.unit', 'payments'])->orderBy('transaction_date', 'asc'),
             'transactions' => fn ($q) => $q->with('reference')->orderBy('transaction_date', 'asc'),
         ]);
@@ -155,6 +223,7 @@ class CashShiftController extends Controller
         $cashShift->load([
             'user',
             'branch',
+            'overageAcknowledgedBy',
             'sales' => fn ($q) => $q->with(['customer', 'details.product.unit', 'payments'])->orderBy('transaction_date', 'asc'),
             'transactions' => fn ($q) => $q->with('reference')->orderBy('transaction_date', 'asc'),
         ]);

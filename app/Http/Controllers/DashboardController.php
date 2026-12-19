@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -101,6 +102,23 @@ class DashboardController extends Controller
             $branchComparison = $this->reportService->getBranchComparisonSummary($startDate, $endDate);
         }
 
+        // Informasi shift kasir dengan uang lebih yang belum ditandai sudah diketahui (khusus Owner / Super Admin / Admin)
+        $unacknowledgedOveragesCount = 0;
+        $unacknowledgedOveragesTotal = 0.0;
+        $recentOverageShifts = collect();
+        $authUser = $request->user();
+        if ($authUser && $authUser->hasRole(['super-admin', 'owner', 'admin'])) {
+            $overageQuery = CashShift::with(['user', 'branch'])
+                ->where('status', 'closed')
+                ->where('difference', '>', 0)
+                ->whereNull('overage_acknowledged_at');
+            BranchContext::applyScope($overageQuery);
+
+            $unacknowledgedOveragesCount = (int) (clone $overageQuery)->count();
+            $unacknowledgedOveragesTotal = (float) (clone $overageQuery)->sum('difference');
+            $recentOverageShifts = $overageQuery->latest('closed_at')->limit(3)->get();
+        }
+
         return view('dashboard.index', compact(
             'period',
             'startDate',
@@ -123,7 +141,10 @@ class DashboardController extends Controller
             'activeBranch',
             'isAllBranchesMode',
             'canSwitchBranch',
-            'branchComparison'
+            'branchComparison',
+            'unacknowledgedOveragesCount',
+            'unacknowledgedOveragesTotal',
+            'recentOverageShifts'
         ));
     }
 }

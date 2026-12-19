@@ -153,6 +153,50 @@
         </div>
     </div>
 
+    <!-- Blok Informasi Uang Lebih Shift (tampil otomatis jika difference > 0) -->
+    @if($cashShift->hasOverage())
+        <div class="card card-custom p-4 mb-4 border-start border-4 border-primary bg-primary bg-opacity-10">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <h6 class="fw-bold text-primary mb-0">
+                            <i class="bi bi-cash-coin me-1"></i> Informasi Kelebihan Uang Shift (+Rp {{ number_format($cashShift->difference, 0, ',', '.') }})
+                        </h6>
+                        @if($cashShift->isOverageAcknowledged())
+                            <span class="badge bg-success rounded-pill px-3 py-1">
+                                <i class="bi bi-check2-all me-1"></i> Sudah Diketahui
+                            </span>
+                        @else
+                            <span class="badge bg-warning text-dark rounded-pill px-3 py-1">
+                                <i class="bi bi-bell-fill me-1"></i> Menunggu Konfirmasi Owner / Admin
+                            </span>
+                        @endif
+                    </div>
+                    <div class="small text-dark">
+                        <strong>Penyebab:</strong> {{ $cashShift->overage_reason ?: 'Tidak disebutkan (opsional)' }}
+                        @if($cashShift->overage_notes)
+                            &bull; <strong>Keterangan Kasir:</strong> {{ $cashShift->overage_notes }}
+                        @endif
+                    </div>
+                    @if($cashShift->isOverageAcknowledged())
+                        <div class="small text-muted mt-1">
+                            Ditandai sudah diketahui oleh <strong>{{ $cashShift->overageAcknowledgedBy?->name ?? 'Admin' }}</strong>
+                            pada {{ $cashShift->overage_acknowledged_at->format('d/m/Y H:i') }}.
+                        </div>
+                    @endif
+                </div>
+                @if(!$cashShift->isOverageAcknowledged() && auth()->user()->hasRole(['super-admin', 'owner', 'admin']))
+                    <form action="{{ route('cash-shifts.acknowledge-overage', $cashShift->id) }}" method="POST" class="d-print-none flex-shrink-0">
+                        @csrf
+                        <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold shadow-sm">
+                            <i class="bi bi-check2-circle me-1"></i> Tandai Sudah Diketahui
+                        </button>
+                    </form>
+                @endif
+            </div>
+        </div>
+    @endif
+
     <div class="row g-4 mb-4">
         <!-- 1. Financial Reconciliation Card -->
         <div class="col-12 col-lg-7">

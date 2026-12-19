@@ -73,13 +73,18 @@ Route::middleware('auth')->group(function () {
     });
 
     // Shift Kasir
-    Route::prefix('cash-shifts')->name('cash-shifts.')->middleware('permission:shifts.manage,pos.access')->group(function () {
-        Route::get('/', [CashShiftController::class, 'index'])->name('index');
-        Route::get('/current', [CashShiftController::class, 'current'])->name('current');
-        Route::post('/open', [CashShiftController::class, 'openShift'])->name('open');
-        Route::post('/close', [CashShiftController::class, 'closeShift'])->name('close');
-        Route::get('/{cashShift}/pdf', [CashShiftController::class, 'downloadPdf'])->name('pdf');
-        Route::get('/{cashShift}', [CashShiftController::class, 'show'])->name('show');
+    Route::prefix('cash-shifts')->name('cash-shifts.')->group(function () {
+        Route::middleware('permission:shifts.manage,pos.access')->group(function () {
+            Route::get('/current', [CashShiftController::class, 'current'])->name('current');
+            Route::post('/open', [CashShiftController::class, 'openShift'])->name('open');
+            Route::post('/close', [CashShiftController::class, 'closeShift'])->name('close');
+        });
+        Route::middleware('permission:shifts.manage,pos.access,reports.finance')->group(function () {
+            Route::get('/', [CashShiftController::class, 'index'])->name('index');
+            Route::post('/{cashShift}/acknowledge-overage', [CashShiftController::class, 'acknowledgeOverage'])->name('acknowledge-overage');
+            Route::get('/{cashShift}/pdf', [CashShiftController::class, 'downloadPdf'])->name('pdf');
+            Route::get('/{cashShift}', [CashShiftController::class, 'show'])->name('show');
+        });
     });
 
     Route::post('/cash-transactions', [CashTransactionController::class, 'store'])

@@ -20,6 +20,10 @@ class CashShift extends Model
         'closed_at',
         'status',
         'notes',
+        'overage_reason',
+        'overage_notes',
+        'overage_acknowledged_at',
+        'overage_acknowledged_by',
     ];
 
     protected function casts(): array
@@ -31,6 +35,7 @@ class CashShift extends Model
             'difference' => 'decimal:2',
             'opened_at' => 'datetime',
             'closed_at' => 'datetime',
+            'overage_acknowledged_at' => 'datetime',
         ];
     }
 
@@ -54,8 +59,23 @@ class CashShift extends Model
         return $this->hasMany(CashTransaction::class);
     }
 
+    public function overageAcknowledgedBy()
+    {
+        return $this->belongsTo(User::class, 'overage_acknowledged_by');
+    }
+
     public function isOpen(): bool
     {
         return $this->status === 'open';
+    }
+
+    public function hasOverage(): bool
+    {
+        return $this->status === 'closed' && (float) $this->difference > 0;
+    }
+
+    public function isOverageAcknowledged(): bool
+    {
+        return $this->overage_acknowledged_at !== null;
     }
 }

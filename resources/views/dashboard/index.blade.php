@@ -72,6 +72,36 @@
         </div>
     </div>
 
+    <!-- Notifikasi Uang Lebih Shift Kasir (Khusus Owner / Super Admin / Admin) -->
+    @if(($unacknowledgedOveragesCount ?? 0) > 0)
+        <div class="alert alert-primary border border-primary-subtle rounded-3 shadow-xs mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+            <div>
+                <div class="fw-bold text-primary mb-1">
+                    <i class="bi bi-bell-fill me-1"></i>
+                    Informasi Uang Lebih Tutup Shift Kasir ({{ $unacknowledgedOveragesCount }} Shift &bull; Total +Rp {{ number_format($unacknowledgedOveragesTotal, 0, ',', '.') }})
+                </div>
+                <div class="small text-dark">
+                    @foreach($recentOverageShifts as $ovShift)
+                        <span class="d-inline-block me-3">
+                            <a href="{{ route('cash-shifts.show', $ovShift->id) }}" class="fw-semibold text-primary text-decoration-underline">
+                                Shift #{{ $ovShift->id }} ({{ $ovShift->user?->name ?? 'Kasir' }})
+                            </a>:
+                            <strong class="text-primary">+Rp {{ number_format($ovShift->difference, 0, ',', '.') }}</strong>
+                            @if($ovShift->overage_reason)
+                                <span class="text-muted">— {{ $ovShift->overage_reason }}</span>
+                            @endif
+                        </span>
+                    @endforeach
+                </div>
+            </div>
+            <div class="flex-shrink-0">
+                <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged']) }}" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm">
+                    <i class="bi bi-eye me-1"></i> Tinjau Uang Lebih
+                </a>
+            </div>
+        </div>
+    @endif
+
     <!-- KPI Metric Cards Grid -->
     <div class="row g-3 mb-4">
         <!-- 1. Total Penjualan -->
