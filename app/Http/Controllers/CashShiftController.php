@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\CashShift;
 use App\Models\CashTransaction;
+use App\Models\User;
 use App\Services\CashService;
+use App\Services\ExcelExportService;
+use App\Services\ReportService;
 use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -16,23 +19,48 @@ use Illuminate\Support\Facades\Auth;
 class CashShiftController extends Controller
 {
     public function __construct(
-        protected CashService $cashService
+        protected CashService $cashService,
+        protected ReportService $reportService,
+        protected ExcelExportService $excelExport
     ) {}
 
-    public function index(Request $request)
+    private function buildFilteredShiftsQuery(Request $request): array
     {
         $user = Auth::user();
-        $filter = $request->input('filter', 'all');
+        $canFilterCashier = $user->hasRole(['super-admin', 'admin', 'owner']);
+        $filter = (string) $request->input('filter', 'all');
+        $period = (string) $request->input('period', 'this_month');
+        $selectedUserId = ($canFilterCashier && $request->filled('user_id')) ? (int) $request->input('user_id') : null;
+
+        $start = null;
+        $end = null;
+        if ($period !== 'all') {
+            [$start, $end] = $this->reportService->resolveDateRange(
+                $period,
+                $request->input('start_date'),
+                $request->input('end_date')
+            );
+        }
 
         $baseQuery = CashShift::query();
         BranchContext::applyScope($baseQuery);
 
-        // Non-superadmin / non-owner / non-admin can only see their own shifts
-        if (!$user->hasRole(['super-admin', 'admin', 'owner'])) {
+        if (!$canFilterCashier) {
             $baseQuery->where('user_id', $user->id);
+        } elseif ($selectedUserId) {
+            $baseQuery->where('user_id', $selectedUserId);
         }
 
-        // Ringkasan uang lebih shift
+        if ($start && $end) {
+            $baseQuery->where(function ($q) use ($start, $end) {
+                $q->whereBetween('closed_at', [$start, $end])
+                  ->orWhere(function ($sq) use ($start, $end) {
+                      $sq->whereNull('closed_at')
+                         ->whereBetween('opened_at', [$start, $end]);
+                  });
+            });
+        }
+
         $overageBase = (clone $baseQuery)->where('status', 'closed')->where('difference', '>', 0);
         $overageStats = [
             'total_count' => (int) (clone $overageBase)->count(),
@@ -53,10 +81,113 @@ class CashShiftController extends Controller
             $query->where('status', 'closed')->where('difference', '<', 0);
         }
 
-        $shifts = $query->paginate(15)->withQueryString();
-        $currentShift = $user->currentOpenShift;
+        return [
+            'query' => $query,
+            'overageStats' => $overageStats,
+            'period' => $period,
+            'start' => $start,
+            'end' => $end,
+            'filter' => $filter,
+            'selectedUserId' => $selectedUserId,
+            'canFilterCashier' => $canFilterCashier,
+        ];
+    }
 
-        return view('cash-shifts.index', compact('shifts', 'currentShift', 'filter', 'overageStats'));
+    public function index(Request $request)
+    {
+        $user = Auth::user();
+        $ctx = $this->buildFilteredShiftsQuery($request);
+
+        $shifts = $ctx['query']->paginate(15)->withQueryString();
+        $currentShift = $user->currentOpenShift;
+        $cashiers = $ctx['canFilterCashier'] ? User::orderBy('name')->get(['id', 'name']) : collect();
+
+        return view('cash-shifts.index', [
+            'shifts' => $shifts,
+            'currentShift' => $currentShift,
+            'filter' => $ctx['filter'],
+            'overageStats' => $ctx['overageStats'],
+            'period' => $ctx['period'],
+            'start' => $ctx['start'],
+            'end' => $ctx['end'],
+            'selectedUserId' => $ctx['selectedUserId'],
+            'canFilterCashier' => $ctx['canFilterCashier'],
+            'cashiers' => $cashiers,
+        ]);
+    }
+
+    public function exportExcel(Request $request)
+    {
+        $ctx = $this->buildFilteredShiftsQuery($request);
+        $shifts = $ctx['query']->get();
+        $settings = BranchContext::storeProfile();
+
+        $rows = [];
+        foreach ($shifts as $idx => $s) {
+            $ackStatus = '-';
+            if ($s->hasOverage()) {
+                $ackStatus = $s->isOverageAcknowledged()
+                    ? 'Sudah Diketahui (' . ($s->overageAcknowledgedBy?->name ?? 'Admin') . ' - ' . $s->overage_acknowledged_at->format('d/m/Y H:i') . ')'
+                    : 'Belum Diketahui';
+            }
+
+            $rows[] = [
+                $idx + 1,
+                $s->user?->name ?? 'Kasir',
+                $s->branch?->name ?? '-',
+                $s->opened_at ? $s->opened_at->format('d/m/Y H:i') : '-',
+                $s->closed_at ? $s->closed_at->format('d/m/Y H:i') : 'Masih Aktif',
+                (float) $s->opening_cash,
+                $s->closing_cash_system !== null ? (float) $s->closing_cash_system : 0.0,
+                $s->closing_cash_actual !== null ? (float) $s->closing_cash_actual : 0.0,
+                $s->difference !== null ? (float) $s->difference : 0.0,
+                $s->status === 'open' ? 'Aktif' : 'Closed',
+                $s->overage_reason ?? '-',
+                $s->overage_notes ?? '-',
+                $ackStatus,
+                $s->notes ?? '-',
+            ];
+        }
+
+        $periodLabel = ($ctx['start'] && $ctx['end'])
+            ? $ctx['start']->format('d/m/Y') . ' s/d ' . $ctx['end']->format('d/m/Y')
+            : 'Semua Waktu';
+
+        $filterLabel = match ($ctx['filter']) {
+            'overage' => 'Ada Uang Lebih (+)',
+            'unacknowledged' => 'Uang Lebih Belum Diketahui',
+            'shortage' => 'Ada Uang Kurang (-)',
+            default => 'Semua Shift',
+        };
+
+        $dateSuffix = ($ctx['start'] && $ctx['end'])
+            ? $ctx['start']->format('Ymd') . '-' . $ctx['end']->format('Ymd')
+            : 'semua-waktu';
+
+        return $this->excelExport->download("Rekap-Shift-Kasir-{$dateSuffix}.xlsx", [[
+            'name' => 'Rekap Shift Kasir',
+            'title' => strtoupper($settings['store_name']) . ' - REKAP SHIFT KASIR & SELISIH KAS',
+            'subtitle' => "Periode: {$periodLabel} | Filter: {$filterLabel} | Dicetak: " . Carbon::now()->format('d/m/Y H:i'),
+            'headers' => [
+                'No', 'Petugas Kasir', 'Cabang', 'Waktu Buka', 'Waktu Tutup',
+                'Modal Awal', 'Saldo Sistem', 'Fisik Nyata', 'Selisih Kas',
+                'Status', 'Penyebab Uang Lebih', 'Keterangan Uang Lebih', 'Status Konfirmasi', 'Catatan Closing',
+            ],
+            'column_types' => [
+                'int', 'text', 'text', 'center', 'center',
+                'currency', 'currency', 'currency', 'currency',
+                'center', 'text', 'text', 'text', 'text',
+            ],
+            'rows' => $rows,
+            'totals' => [
+                '', 'TOTAL', '', '', '',
+                (float) $shifts->sum('opening_cash'),
+                (float) $shifts->sum('closing_cash_system'),
+                (float) $shifts->sum('closing_cash_actual'),
+                (float) $shifts->sum('difference'),
+                '', '', '', '', '',
+            ],
+        ]]);
     }
 
     public function current(Request $request)

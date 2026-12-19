@@ -95,7 +95,7 @@
                 </div>
             </div>
             <div class="flex-shrink-0">
-                <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged']) }}" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm">
+                <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged', 'period' => 'all']) }}" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm">
                     <i class="bi bi-eye me-1"></i> Tinjau Uang Lebih
                 </a>
             </div>

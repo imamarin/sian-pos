@@ -9,7 +9,10 @@
             <h4 class="fw-bold mb-1">Manajemen Shift & Kas Laci Kasir</h4>
             <p class="text-muted small mb-0">Kelola pembukaan modal awal kasir, rekonsiliasi kas aktual, dan closing shift</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('cash-shifts.excel', request()->query()) }}" class="btn btn-outline-success btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-file-earmark-excel"></i> Export Excel
+            </a>
             @if($currentShift)
                 <a href="{{ route('cash-shifts.current') }}" class="btn btn-success fw-bold rounded-pill px-4 shadow-sm d-flex align-items-center gap-2">
                     <span class="spinner-grow spinner-grow-sm" role="status"></span>
@@ -51,12 +54,74 @@
         </div>
     @endif
 
+    @php
+        $baseFilterParams = array_filter([
+            'period' => $period ?? 'this_month',
+            'start_date' => ($period ?? 'this_month') === 'custom' && $start ? $start->format('Y-m-d') : request('start_date'),
+            'end_date' => ($period ?? 'this_month') === 'custom' && $end ? $end->format('Y-m-d') : request('end_date'),
+            'user_id' => $selectedUserId ?? null,
+        ], fn ($v) => $v !== null && $v !== '');
+        $activeRangeText = ($start && $end)
+            ? $start->format('d/m/Y') . ' s/d ' . $end->format('d/m/Y')
+            : 'Semua Waktu';
+    @endphp
+
+    <!-- Filter Periode, Range Tanggal & Kasir -->
+    <div class="card card-custom p-3 mb-4">
+        <form method="GET" action="{{ route('cash-shifts.index') }}" class="row g-2 align-items-end">
+            @if(($filter ?? 'all') !== 'all')
+                <input type="hidden" name="filter" value="{{ $filter }}">
+            @endif
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Periode</label>
+                <select name="period" id="shiftPeriodSelect" class="form-select form-select-sm" onchange="if(this.value !== 'custom') this.form.submit()">
+                    <option value="today" {{ ($period ?? 'this_month') === 'today' ? 'selected' : '' }}>Hari Ini</option>
+                    <option value="yesterday" {{ ($period ?? 'this_month') === 'yesterday' ? 'selected' : '' }}>Kemarin</option>
+                    <option value="this_week" {{ ($period ?? 'this_month') === 'this_week' ? 'selected' : '' }}>Minggu Ini</option>
+                    <option value="this_month" {{ ($period ?? 'this_month') === 'this_month' ? 'selected' : '' }}>Bulan Ini</option>
+                    <option value="this_year" {{ ($period ?? 'this_month') === 'this_year' ? 'selected' : '' }}>Tahun Ini</option>
+                    <option value="all" {{ ($period ?? 'this_month') === 'all' ? 'selected' : '' }}>Semua Waktu</option>
+                    <option value="custom" {{ ($period ?? 'this_month') === 'custom' ? 'selected' : '' }}>Kustom Tanggal</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Dari Tanggal</label>
+                <input type="date" name="start_date" class="form-control form-control-sm" value="{{ $start ? $start->format('Y-m-d') : '' }}" onchange="document.getElementById('shiftPeriodSelect').value = 'custom'">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Sampai Tanggal</label>
+                <input type="date" name="end_date" class="form-control form-control-sm" value="{{ $end ? $end->format('Y-m-d') : '' }}" onchange="document.getElementById('shiftPeriodSelect').value = 'custom'">
+            </div>
+            @if(!empty($canFilterCashier))
+                <div class="col-6 col-md-3">
+                    <label class="form-label small text-muted mb-1">Petugas Kasir</label>
+                    <select name="user_id" class="form-select form-select-sm">
+                        <option value="">Semua Kasir</option>
+                        @foreach($cashiers as $cashier)
+                            <option value="{{ $cashier->id }}" {{ (int) ($selectedUserId ?? 0) === (int) $cashier->id ? 'selected' : '' }}>
+                                {{ $cashier->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
+            <div class="col-12 {{ !empty($canFilterCashier) ? 'col-md-3' : 'col-md-6' }} d-flex gap-1">
+                <button type="submit" class="btn btn-primary-custom btn-sm flex-grow-1">
+                    <i class="bi bi-funnel me-1"></i> Terapkan Filter
+                </button>
+                <a href="{{ route('cash-shifts.index') }}" class="btn btn-light border btn-sm" title="Reset ke Bulan Ini">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+
     <!-- Ringkasan & Filter Uang Lebih Shift -->
     @if(($overageStats['total_count'] ?? 0) > 0)
         <div class="alert {{ ($overageStats['unacknowledged_count'] ?? 0) > 0 ? 'alert-primary' : 'alert-light border' }} rounded-3 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
             <div class="small">
                 <i class="bi bi-cash-coin text-primary me-1"></i>
-                <strong>Informasi Uang Lebih Shift:</strong>
+                <strong>Informasi Uang Lebih Shift ({{ $activeRangeText }}):</strong>
                 Tercatat <strong>{{ $overageStats['total_count'] }} shift</strong> dengan total kelebihan uang
                 <strong class="text-primary">+Rp {{ number_format($overageStats['total_amount'], 0, ',', '.') }}</strong>.
                 @if(($overageStats['unacknowledged_count'] ?? 0) > 0)
@@ -68,10 +133,10 @@
                 @endif
             </div>
             <div class="d-flex flex-wrap gap-1 flex-shrink-0">
-                <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged']) }}" class="btn btn-sm {{ ($filter ?? 'all') === 'unacknowledged' ? 'btn-primary' : 'btn-outline-primary' }} rounded-pill px-3">
+                <a href="{{ route('cash-shifts.index', array_merge($baseFilterParams, ['filter' => 'unacknowledged'])) }}" class="btn btn-sm {{ ($filter ?? 'all') === 'unacknowledged' ? 'btn-primary' : 'btn-outline-primary' }} rounded-pill px-3">
                     Belum Diketahui ({{ $overageStats['unacknowledged_count'] }})
                 </a>
-                <a href="{{ route('cash-shifts.index', ['filter' => 'overage']) }}" class="btn btn-sm {{ ($filter ?? 'all') === 'overage' ? 'btn-primary' : 'btn-outline-secondary' }} rounded-pill px-3">
+                <a href="{{ route('cash-shifts.index', array_merge($baseFilterParams, ['filter' => 'overage'])) }}" class="btn btn-sm {{ ($filter ?? 'all') === 'overage' ? 'btn-primary' : 'btn-outline-secondary' }} rounded-pill px-3">
                     Semua Uang Lebih ({{ $overageStats['total_count'] }})
                 </a>
             </div>
@@ -79,22 +144,25 @@
     @endif
 
     <!-- Filter Pills -->
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <a href="{{ route('cash-shifts.index') }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'all' ? 'btn-primary-custom' : 'btn-light border text-dark' }}">
-            Semua Shift
-        </a>
-        <a href="{{ route('cash-shifts.index', ['filter' => 'overage']) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'overage' ? 'btn-primary' : 'btn-light border text-primary' }}">
-            <i class="bi bi-plus-circle me-1"></i> Ada Uang Lebih (+)
-        </a>
-        <a href="{{ route('cash-shifts.index', ['filter' => 'unacknowledged']) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'unacknowledged' ? 'btn-warning text-dark fw-semibold' : 'btn-light border text-dark' }}">
-            <i class="bi bi-bell me-1"></i> Uang Lebih Belum Diketahui
-            @if(($overageStats['unacknowledged_count'] ?? 0) > 0)
-                <span class="badge bg-danger rounded-pill ms-1">{{ $overageStats['unacknowledged_count'] }}</span>
-            @endif
-        </a>
-        <a href="{{ route('cash-shifts.index', ['filter' => 'shortage']) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'shortage' ? 'btn-danger' : 'btn-light border text-danger' }}">
-            <i class="bi bi-dash-circle me-1"></i> Ada Uang Kurang (-)
-        </a>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a href="{{ route('cash-shifts.index', $baseFilterParams) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'all' ? 'btn-primary-custom' : 'btn-light border text-dark' }}">
+                Semua Shift
+            </a>
+            <a href="{{ route('cash-shifts.index', array_merge($baseFilterParams, ['filter' => 'overage'])) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'overage' ? 'btn-primary' : 'btn-light border text-primary' }}">
+                <i class="bi bi-plus-circle me-1"></i> Ada Uang Lebih (+)
+            </a>
+            <a href="{{ route('cash-shifts.index', array_merge($baseFilterParams, ['filter' => 'unacknowledged'])) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'unacknowledged' ? 'btn-warning text-dark fw-semibold' : 'btn-light border text-dark' }}">
+                <i class="bi bi-bell me-1"></i> Uang Lebih Belum Diketahui
+                @if(($overageStats['unacknowledged_count'] ?? 0) > 0)
+                    <span class="badge bg-danger rounded-pill ms-1">{{ $overageStats['unacknowledged_count'] }}</span>
+                @endif
+            </a>
+            <a href="{{ route('cash-shifts.index', array_merge($baseFilterParams, ['filter' => 'shortage'])) }}" class="btn btn-sm rounded-pill px-3 {{ ($filter ?? 'all') === 'shortage' ? 'btn-danger' : 'btn-light border text-danger' }}">
+                <i class="bi bi-dash-circle me-1"></i> Ada Uang Kurang (-)
+            </a>
+        </div>
+        <span class="small text-muted">Rentang aktif: <strong>{{ $activeRangeText }}</strong></span>
     </div>
 
     <!-- Shift History Table -->

@@ -3187,6 +3187,66 @@ class DebtSystemTest extends TestCase
         $shift2->refresh();
         $this->assertEquals(5000.0, (float) $shift2->difference);
         $this->assertNull($shift2->overage_reason);
+
+        // 7. Create an older overage shift from 2 months ago (different cashier) to test period/date range & cashier filters + Excel export
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $twoMonthsAgo = now()->subMonths(2)->startOfDay()->addHours(15);
+        \App\Models\CashShift::create([
+            'branch_id' => $shift->branch_id,
+            'user_id' => $admin->id,
+            'opening_cash' => 100000,
+            'closing_cash_system' => 100000,
+            'closing_cash_actual' => 125000,
+            'difference' => 25000,
+            'opened_at' => $twoMonthsAgo->copy()->subHours(6),
+            'closed_at' => $twoMonthsAgo,
+            'status' => 'closed',
+            'overage_reason' => 'Pembulatan / Tip Pelanggan',
+            'overage_notes' => 'Uang lebih dua bulan lalu',
+        ]);
+
+        // Default period (this_month) includes shift (+15k) & shift2 (+5k) = +20k, excludes 2 months ago (+25k)
+        $this->actingAs($owner)->get(route('cash-shifts.index', ['filter' => 'overage']))
+            ->assertStatus(200)
+            ->assertSee('+Rp 20.000')
+            ->assertSee('Kembalian Tidak Diambil Pelanggan')
+            ->assertDontSee('Uang lebih dua bulan lalu');
+
+        // Custom date range covering 2 months ago shows ONLY the old shift (+25k)
+        $this->actingAs($owner)->get(route('cash-shifts.index', [
+            'period' => 'custom',
+            'start_date' => $twoMonthsAgo->format('Y-m-d'),
+            'end_date' => $twoMonthsAgo->format('Y-m-d'),
+            'filter' => 'overage',
+        ]))
+            ->assertStatus(200)
+            ->assertSee('+Rp 25.000')
+            ->assertSee('Pembulatan / Tip Pelanggan')
+            ->assertDontSee('Kembalian Tidak Diambil Pelanggan');
+
+        // Cashier filter (period=all, user_id=admin) shows only admin's overage shift
+        $this->actingAs($owner)->get(route('cash-shifts.index', [
+            'period' => 'all',
+            'user_id' => $admin->id,
+            'filter' => 'overage',
+        ]))
+            ->assertStatus(200)
+            ->assertSee('+Rp 25.000')
+            ->assertDontSee('Kembalian Tidak Diambil Pelanggan');
+
+        // Export Excel (.xlsx) respects active filters and contains overage details
+        $excelRes = $this->actingAs($owner)->get(route('cash-shifts.excel', [
+            'period' => 'this_month',
+            'filter' => 'overage',
+        ]));
+        $excelRes->assertStatus(200);
+        $this->assertStringContainsString('spreadsheetml.sheet', (string) $excelRes->headers->get('Content-Type'));
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($excelRes->getFile()->getPathname()) === true);
+        $sheetXml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertStringContainsString('Kembalian Tidak Diambil Pelanggan', $sheetXml);
+        $this->assertStringNotContainsString('Uang lebih dua bulan lalu', $sheetXml);
     }
 }
 

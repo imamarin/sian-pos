@@ -81,6 +81,7 @@ Route::middleware('auth')->group(function () {
         });
         Route::middleware('permission:shifts.manage,pos.access,reports.finance')->group(function () {
             Route::get('/', [CashShiftController::class, 'index'])->name('index');
+            Route::get('/excel', [CashShiftController::class, 'exportExcel'])->name('excel');
             Route::post('/{cashShift}/acknowledge-overage', [CashShiftController::class, 'acknowledgeOverage'])->name('acknowledge-overage');
             Route::get('/{cashShift}/pdf', [CashShiftController::class, 'downloadPdf'])->name('pdf');
             Route::get('/{cashShift}', [CashShiftController::class, 'show'])->name('show');
