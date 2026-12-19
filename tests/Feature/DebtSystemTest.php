@@ -2660,6 +2660,94 @@ class DebtSystemTest extends TestCase
             ->assertStatus(200)
             ->assertSee('-2,25');
     }
+
+    public function test_manual_stock_movement_uses_dedicated_multi_row_page_and_saves_atomically(): void
+    {
+        $gudang = User::where('username', 'gudang')->firstOrFail();
+        $products = Product::take(2)->get();
+        $this->assertGreaterThanOrEqual(2, $products->count());
+
+        $prodA = $products[0];
+        $prodB = $products[1];
+        $prodA->update(['stock' => 20]);
+        $prodB->update(['stock' => 10]);
+
+        // 1. Histori Keluar Masuk links to dedicated page and no longer uses modal
+        $this->actingAs($gudang)->get(route('stocks.history'))
+            ->assertStatus(200)
+            ->assertSee(route('stocks.history.manual.create'))
+            ->assertDontSee('id="manualMovementModal"', false);
+
+        // 2. Dedicated multi-row create page loads cleanly
+        $this->actingAs($gudang)->get(route('stocks.history.manual.create'))
+            ->assertStatus(200)
+            ->assertSee('Catat Barang Masuk / Keluar Manual')
+            ->assertSee('Tambah Baris Produk');
+
+        // 3. Submit multiple rows (mix of in & out with decimal quantities)
+        $this->actingAs($gudang)->post(route('stocks.history.manual'), [
+            'general_notes' => 'Audit gudang sore',
+            'items' => [
+                [
+                    'product_id' => $prodA->id,
+                    'direction' => 'out',
+                    'qty' => '2,5',
+                    'reason_category' => 'Barang Rusak / Pecah',
+                    'notes' => 'Kemasan sobek',
+                ],
+                [
+                    'product_id' => $prodB->id,
+                    'direction' => 'in',
+                    'qty' => '3.75',
+                    'reason_category' => 'Bonus dari Supplier',
+                    'notes' => '',
+                ],
+            ],
+        ])->assertRedirect(route('stocks.history'))
+          ->assertSessionHasNoErrors();
+
+        $this->assertEquals(17.5, (float) $prodA->fresh()->stock);
+        $this->assertEquals(13.75, (float) $prodB->fresh()->stock);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $prodA->id,
+            'type' => 'adjustment',
+            'qty_out' => 2.5,
+            'notes' => '[Barang Keluar Manual - Barang Rusak / Pecah] Kemasan sobek',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $prodB->id,
+            'type' => 'adjustment',
+            'qty_in' => 3.75,
+            'notes' => '[Barang Masuk Manual - Bonus dari Supplier] Audit gudang sore',
+        ]);
+
+        // 4. Atomic rollback when a subsequent row has insufficient stock
+        $this->actingAs($gudang)->from(route('stocks.history.manual.create'))
+            ->post(route('stocks.history.manual'), [
+                'items' => [
+                    [
+                        'product_id' => $prodA->id,
+                        'direction' => 'in',
+                        'qty' => '5',
+                        'reason_category' => 'Koreksi Input Stok',
+                        'notes' => 'Harus rollback',
+                    ],
+                    [
+                        'product_id' => $prodB->id,
+                        'direction' => 'out',
+                        'qty' => '999',
+                        'reason_category' => 'Hilang / Selisih Gudang',
+                        'notes' => 'Melebihi stok',
+                    ],
+                ],
+            ])->assertRedirect(route('stocks.history.manual.create'))
+              ->assertSessionHas('error');
+
+        // Stock A must remain 17.5 (not 22.5) due to transaction rollback
+        $this->assertEquals(17.5, (float) $prodA->fresh()->stock);
+        $this->assertEquals(13.75, (float) $prodB->fresh()->stock);
+    }
 }
 
 

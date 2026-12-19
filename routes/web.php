@@ -117,6 +117,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/stocks/{product}/card', [StockController::class, 'stockCard'])->name('stocks.card');
     });
     Route::middleware('permission:stocks.manage')->group(function () {
+        Route::get('/stocks/history/manual/create', [StockController::class, 'createManualMovement'])->name('stocks.history.manual.create');
         Route::post('/stocks/history/manual', [StockController::class, 'storeManualMovement'])->name('stocks.history.manual');
         Route::resource('stock-opnames', StockOpnameController::class);
         Route::post('/stock-opname-reasons', [StockOpnameController::class, 'storeReason'])->name('stock-opname-reasons.store');

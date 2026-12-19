@@ -15,6 +15,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class StockController extends Controller
 {
@@ -172,10 +173,126 @@ class StockController extends Controller
     }
 
     /**
+     * Halaman Form Catat Barang Masuk / Keluar Manual (Multi-Baris seperti Stok Opname).
+     */
+    public function createManualMovement()
+    {
+        $branchId = BranchContext::operationalBranchId();
+        $productsQuery = Product::with(['category', 'unit'])->orderBy('name');
+        if ($branchId !== null) {
+            $productsQuery->where('branch_id', $branchId);
+        }
+        $products = $productsQuery->get();
+
+        return view('stocks.manual_create', compact('products'));
+    }
+
+    /**
      * Catat Barang Masuk / Keluar Manual (Adjustment).
+     * Mendukung input multi-baris (items[]) dari halaman khusus maupun format tunggal lama.
      */
     public function storeManualMovement(Request $request)
     {
+        if ($request->has('items') && is_array($request->input('items'))) {
+            // Normalisasi koma desimal pada setiap baris qty
+            $normalizedItems = [];
+            foreach ($request->input('items') as $k => $item) {
+                if (is_array($item) && isset($item['qty']) && is_string($item['qty'])) {
+                    $item['qty'] = str_replace(',', '.', trim($item['qty']));
+                }
+                $normalizedItems[$k] = $item;
+            }
+            $request->merge(['items' => $normalizedItems]);
+
+            $validated = $request->validate([
+                'general_notes' => ['nullable', 'string', 'max:500'],
+                'items' => ['required', 'array', 'min:1'],
+                'items.*.product_id' => ['required', 'exists:products,id'],
+                'items.*.direction' => ['required', 'in:in,out'],
+                'items.*.qty' => ['required', 'numeric', 'gt:0'],
+                'items.*.reason_category' => ['nullable', 'string', 'max:100'],
+                'items.*.notes' => ['nullable', 'string', 'max:500'],
+            ], [
+                'items.required' => 'Pilih minimal satu produk untuk dicatat.',
+                'items.*.product_id.required' => 'Produk pada setiap baris wajib dipilih.',
+                'items.*.direction.required' => 'Jenis mutasi (Masuk/Keluar) wajib dipilih.',
+                'items.*.qty.required' => 'Jumlah kuantitas wajib diisi.',
+                'items.*.qty.numeric' => 'Jumlah kuantitas harus berupa angka yang valid.',
+                'items.*.qty.gt' => 'Jumlah kuantitas harus lebih dari 0.',
+            ]);
+
+            $generalNotes = trim((string) ($validated['general_notes'] ?? ''));
+
+            try {
+                $recorded = DB::transaction(function () use ($validated, $generalNotes) {
+                    $results = [];
+
+                    foreach ($validated['items'] as $item) {
+                        $direction = $item['direction'];
+                        $qty = round((float) $item['qty'], 3);
+                        $categoryLabel = trim((string) ($item['reason_category'] ?? ''));
+                        $rowNote = trim((string) ($item['notes'] ?? ''));
+                        $effectiveNote = $rowNote !== '' ? $rowNote : $generalNotes;
+
+                        $prefix = $direction === 'in' ? 'Barang Masuk Manual' : 'Barang Keluar Manual';
+                        $tag = $categoryLabel !== '' ? "[{$prefix} - {$categoryLabel}]" : "[{$prefix}]";
+                        $fullNotes = $effectiveNote !== '' ? "{$tag} {$effectiveNote}" : $tag;
+
+                        $movement = $this->stockService->recordMovement(
+                            product: (int) $item['product_id'],
+                            type: 'adjustment',
+                            qtyIn: $direction === 'in' ? $qty : 0,
+                            qtyOut: $direction === 'out' ? $qty : 0,
+                            userId: Auth::id(),
+                            notes: $fullNotes
+                        );
+
+                        $prodName = $movement->product?->name ?? 'Produk';
+                        $actionWord = $direction === 'in' ? 'penambahan (+' . $qty . ')' : 'pengeluaran (-' . $qty . ')';
+
+                        ActivityLogger::log(
+                            module: 'stock',
+                            action: 'adjusted',
+                            description: "Mutasi stok manual {$actionWord} untuk '{$prodName}' (Saldo: {$movement->stock_before} → {$movement->stock_after})",
+                            subject: $movement->product,
+                            oldValues: ['stock' => (float) $movement->stock_before],
+                            newValues: ['stock' => (float) $movement->stock_after, 'direction' => $direction, 'qty' => $qty, 'notes' => $fullNotes],
+                            branchId: $movement->branch_id
+                        );
+
+                        $results[] = [
+                            'direction' => $direction,
+                            'qty' => $qty,
+                            'movement' => $movement,
+                        ];
+                    }
+
+                    return $results;
+                });
+
+                $count = count($recorded);
+                if ($count === 1) {
+                    $first = $recorded[0];
+                    $m = $first['movement'];
+                    $prodName = $m->product?->name ?? 'Produk';
+                    $actionWord = $first['direction'] === 'in' ? 'penambahan (+' . $first['qty'] . ')' : 'pengeluaran (-' . $first['qty'] . ')';
+
+                    return redirect()->route('stocks.history')
+                        ->with('success', "Mutasi manual {$actionWord} untuk '{$prodName}' berhasil dicatat! Saldo stok kini: {$m->stock_after}.");
+                }
+
+                return redirect()->route('stocks.history')
+                    ->with('success', "Berhasil mencatat {$count} baris mutasi stok manual (Masuk / Keluar) sekaligus!");
+            } catch (Exception $e) {
+                return back()->withInput()->with('error', 'Gagal mencatat mutasi manual: ' . $e->getMessage());
+            }
+        }
+
+        // Format tunggal lama (backward compatible)
+        if ($request->has('qty') && is_string($request->input('qty'))) {
+            $request->merge(['qty' => str_replace(',', '.', trim($request->input('qty')))]);
+        }
+
         $validated = $request->validate([
             'product_id' => ['required', 'exists:products,id'],
             'direction' => ['required', 'in:in,out'],
@@ -191,7 +308,7 @@ class StockController extends Controller
         ]);
 
         $direction = $validated['direction'];
-        $qty = (float) $validated['qty'];
+        $qty = round((float) $validated['qty'], 3);
         $categoryLabel = trim((string) ($validated['reason_category'] ?? ''));
         $prefix = $direction === 'in' ? 'Barang Masuk Manual' : 'Barang Keluar Manual';
         $fullNotes = $categoryLabel !== ''
