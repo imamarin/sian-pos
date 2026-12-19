@@ -181,7 +181,7 @@
                     <input type="datetime-local" name="valid_until" class="form-control" value="{{ old('valid_until') }}">
                 </div>
 
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-6">
                     <label class="form-label small fw-semibold">Berlaku di Cabang</label>
                     @if($canSelectBranch)
                         <select name="branch_id" class="form-select">
@@ -199,25 +199,19 @@
                     @endif
                 </div>
 
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-6">
                     <label class="form-label small fw-semibold">Level Member (Opsional)</label>
                     <select name="member_level" class="form-select">
                         <option value="">Semua Pelanggan (Termasuk Non-Member)</option>
+                        <option value="__member_only__" {{ old('member_level') === '__member_only__' ? 'selected' : '' }}>
+                            Wajib Member Terdaftar (Tidak untuk Umum)
+                        </option>
                         @foreach($memberLevels as $lvl)
                             <option value="{{ $lvl->slug }}" {{ old('member_level') === $lvl->slug ? 'selected' : '' }}>
                                 Khusus {{ $lvl->name }}
                             </option>
                         @endforeach
                     </select>
-                </div>
-
-                <div class="col-12 col-md-4 d-flex align-items-end">
-                    <div class="form-check mb-2">
-                        <input class="form-check-input" type="checkbox" name="member_only" value="1" id="chkMemberOnly" {{ old('member_only') ? 'checked' : '' }}>
-                        <label class="form-check-label small fw-semibold" for="chkMemberOnly">
-                            Wajib Member Terdaftar (Tidak untuk Umum)
-                        </label>
-                    </div>
                 </div>
 
                 <div class="col-12">

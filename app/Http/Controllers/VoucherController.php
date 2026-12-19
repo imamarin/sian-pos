@@ -152,6 +152,18 @@ class VoucherController extends Controller
             $validated['branch_id'] = BranchContext::operationalBranchId();
         }
 
+        $rawMemberLevel = strtolower(trim((string) ($validated['member_level'] ?? '')));
+        if ($rawMemberLevel === '__member_only__') {
+            $memberOnly = true;
+            $resolvedMemberLevel = null;
+        } elseif ($rawMemberLevel !== '') {
+            $memberOnly = true;
+            $resolvedMemberLevel = $rawMemberLevel;
+        } else {
+            $memberOnly = $request->boolean('member_only');
+            $resolvedMemberLevel = null;
+        }
+
         try {
             $voucher = Voucher::create([
                 'code' => strtoupper(trim($validated['code'])),
@@ -168,8 +180,8 @@ class VoucherController extends Controller
                 'used_count' => 0,
                 'per_customer_limit' => !empty($validated['per_customer_limit']) ? (int) $validated['per_customer_limit'] : null,
                 'branch_id' => !empty($validated['branch_id']) ? (int) $validated['branch_id'] : null,
-                'member_only' => $request->boolean('member_only'),
-                'member_level' => !empty($validated['member_level']) ? strtolower(trim((string) $validated['member_level'])) : null,
+                'member_only' => $memberOnly,
+                'member_level' => $resolvedMemberLevel,
                 'valid_from' => !empty($validated['valid_from']) ? Carbon::parse($validated['valid_from']) : null,
                 'valid_until' => !empty($validated['valid_until']) ? Carbon::parse($validated['valid_until']) : null,
                 'status' => true,
@@ -194,7 +206,17 @@ class VoucherController extends Controller
     public function generateBatch(Request $request)
     {
         $validated = $this->validateVoucherInput($request, isBatch: true);
-        $validated['member_only'] = $request->boolean('member_only');
+        $rawMemberLevel = strtolower(trim((string) ($validated['member_level'] ?? '')));
+        if ($rawMemberLevel === '__member_only__') {
+            $validated['member_only'] = true;
+            $validated['member_level'] = null;
+        } elseif ($rawMemberLevel !== '') {
+            $validated['member_only'] = true;
+            $validated['member_level'] = $rawMemberLevel;
+        } else {
+            $validated['member_only'] = $request->boolean('member_only');
+            $validated['member_level'] = null;
+        }
         if (!BranchContext::canSwitchBranch()) {
             $validated['branch_id'] = BranchContext::operationalBranchId();
         }

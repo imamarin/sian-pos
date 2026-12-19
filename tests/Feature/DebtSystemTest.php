@@ -2931,6 +2931,52 @@ class DebtSystemTest extends TestCase
         $this->assertStringContainsString($repayment->payment_number, $sheet2Xml);
         $this->assertStringContainsString('Pelunasan parsial hari ini', $sheet2Xml);
     }
+
+    public function test_voucher_create_unifies_member_only_into_member_level_dropdown(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+
+        // Checkbox chkMemberOnly is removed; option __member_only__ is inside Level Member dropdown
+        $this->actingAs($admin)->get(route('vouchers.create'))
+            ->assertStatus(200)
+            ->assertDontSee('id="chkMemberOnly"', false)
+            ->assertSee('value="__member_only__"', false)
+            ->assertSee('Wajib Member Terdaftar (Tidak untuk Umum)');
+
+        // Single voucher created with member_level = __member_only__ sets member_only=true & member_level=null
+        $this->actingAs($admin)->post(route('vouchers.store'), [
+            'code' => 'MEMONLY10',
+            'name' => 'Promo Khusus Member Terdaftar',
+            'type' => 'fixed',
+            'value' => 10000,
+            'scope_type' => 'all',
+            'min_purchase' => 0,
+            'member_level' => '__member_only__',
+        ])->assertSessionHasNoErrors();
+
+        $vSingle = \App\Models\Voucher::where('code', 'MEMONLY10')->firstOrFail();
+        $this->assertTrue($vSingle->member_only);
+        $this->assertNull($vSingle->member_level);
+
+        // Batch vouchers created with member_level = __member_only__ also set member_only=true & member_level=null
+        $this->actingAs($admin)->post(route('vouchers.generate-batch'), [
+            'prefix' => 'MBR',
+            'quantity' => 2,
+            'name' => 'Batch Member Only',
+            'type' => 'fixed',
+            'value' => 5000,
+            'scope_type' => 'all',
+            'min_purchase' => 0,
+            'member_level' => '__member_only__',
+        ])->assertSessionHasNoErrors();
+
+        $batchVouchers = \App\Models\Voucher::where('name', 'Batch Member Only')->get();
+        $this->assertCount(2, $batchVouchers);
+        foreach ($batchVouchers as $bv) {
+            $this->assertTrue($bv->member_only);
+            $this->assertNull($bv->member_level);
+        }
+    }
 }
 
 
