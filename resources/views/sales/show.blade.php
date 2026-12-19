@@ -9,12 +9,27 @@
             <h4 class="fw-bold mb-1">Invoice Penjualan: {{ $sale->invoice_number }}</h4>
             <p class="text-muted small mb-0">Rincian produk yang dibeli, pembayaran, dan informasi kasir pelaksana</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            @php
+                $waData = \App\Http\Controllers\SaleController::buildWhatsappInvoicePayload($sale);
+            @endphp
             @if($sale->remaining_debt > 0 && $sale->customer_id)
                 <a href="{{ route('receivables.show', $sale->customer_id) }}" class="btn btn-danger btn-sm rounded-pill px-3 shadow-sm">
                     <i class="bi bi-wallet2 me-1"></i> Bayar Piutang
                 </a>
             @endif
+            <button
+                type="button"
+                class="btn btn-success btn-sm rounded-pill px-3 shadow-sm"
+                data-invoice="{{ $waData['invoice_number'] }}"
+                data-customer="{{ $waData['customer_name'] }}"
+                data-phone="{{ $waData['phone'] }}"
+                data-message="{{ $waData['message'] }}"
+                data-download-url="{{ $waData['download_url'] }}"
+                onclick="openWhatsappInvoiceModal(this)"
+            >
+                <i class="bi bi-whatsapp me-1"></i> Kirim WA
+            </button>
             <a href="{{ route('sales.receipt', $sale->id) }}" target="_blank" class="btn btn-primary-custom btn-sm rounded-pill px-3 shadow-sm">
                 <i class="bi bi-printer me-1"></i> Cetak Struk
             </a>
@@ -269,4 +284,6 @@
         </div>
     @endif
 </div>
+
+@include('sales.partials.wa_invoice_modal')
 @endsection

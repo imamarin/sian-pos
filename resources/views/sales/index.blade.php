@@ -51,7 +51,7 @@
                         <th>Pelanggan</th>
                         <th>Metode Bayar</th>
                         <th class="text-end">Total Belanja</th>
-                        <th class="text-center" style="width: 140px;">Aksi</th>
+                        <th class="text-center" style="width: 175px;">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -105,6 +105,9 @@
                                 @endif
                             </td>
                             <td class="text-center">
+                                @php
+                                    $waData = \App\Http\Controllers\SaleController::buildWhatsappInvoicePayload($sale);
+                                @endphp
                                 <div class="btn-group btn-group-sm">
                                     <a href="{{ route('sales.show', $sale->id) }}" class="btn btn-light border" title="Lihat Rincian">
                                         <i class="bi bi-eye text-primary"></i>
@@ -115,6 +118,19 @@
                                     <a href="{{ route('sales.pdf', $sale->id) }}" class="btn btn-light border" title="Download PDF">
                                         <i class="bi bi-file-earmark-pdf text-danger"></i>
                                     </a>
+                                    <button
+                                        type="button"
+                                        class="btn btn-light border"
+                                        title="Kirim Invoice PDF ke WhatsApp (wa.me)"
+                                        data-invoice="{{ $waData['invoice_number'] }}"
+                                        data-customer="{{ $waData['customer_name'] }}"
+                                        data-phone="{{ $waData['phone'] }}"
+                                        data-message="{{ $waData['message'] }}"
+                                        data-download-url="{{ $waData['download_url'] }}"
+                                        onclick="openWhatsappInvoiceModal(this)"
+                                    >
+                                        <i class="bi bi-whatsapp text-success"></i>
+                                    </button>
                                 </div>
                             </td>
                         </tr>
@@ -135,4 +151,6 @@
         @endif
     </div>
 </div>
+
+@include('sales.partials.wa_invoice_modal')
 @endsection

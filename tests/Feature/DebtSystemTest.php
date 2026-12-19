@@ -3248,6 +3248,60 @@ class DebtSystemTest extends TestCase
         $this->assertStringContainsString('Kembalian Tidak Diambil Pelanggan', $sheetXml);
         $this->assertStringNotContainsString('Uang lebih dua bulan lalu', $sheetXml);
     }
+
+    public function test_sales_history_whatsapp_pdf_invoice_button_and_signed_public_pdf_link(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $customer = Customer::firstOrFail();
+        $customer->update(['phone' => '0812-3456-7890']);
+
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 20, 'selling_price' => 50000, 'cost_price' => 25000]);
+
+        $res = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 50000,
+                'subtotal' => 100000,
+                'discount' => 0,
+            ]],
+            'customer_id' => $customer->id,
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        $sale = Sale::with(['customer', 'branch', 'returns'])->findOrFail($res->json('sale_id'));
+        $waData = \App\Http\Controllers\SaleController::buildWhatsappInvoicePayload($sale);
+
+        $this->assertEquals('6281234567890', $waData['phone']);
+        $this->assertStringStartsWith('https://wa.me/6281234567890?text=', $waData['wa_url']);
+        $this->assertStringContainsString($sale->invoice_number, $waData['message']);
+        $this->assertStringContainsString($waData['pdf_url'], $waData['message']);
+
+        // Sales history & detail pages render the WhatsApp action button & modal
+        $this->actingAs($admin)->get(route('sales.index'))
+            ->assertStatus(200)
+            ->assertSee('openWhatsappInvoiceModal(this)', false)
+            ->assertSee('id="waInvoiceModal"', false)
+            ->assertSee('data-phone="6281234567890"', false);
+
+        $this->actingAs($admin)->get(route('sales.show', $sale->id))
+            ->assertStatus(200)
+            ->assertSee('Kirim WA')
+            ->assertSee('id="waInvoiceModal"', false);
+
+        // Guest (customer tapping link in WhatsApp) can open the signed PDF without logging in
+        auth()->logout();
+        $this->get($waData['pdf_url'])
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        // Unsigned / tampered URL is blocked (403)
+        $this->get(route('sales.public-invoice-pdf', ['sale' => $sale->id]))
+            ->assertStatus(403);
+    }
 }
 
 

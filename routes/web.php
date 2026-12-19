@@ -38,6 +38,11 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [AuthController::class, 'login']);
 });
 
+// Public Signed Invoice PDF (untuk link kirim invoice PDF ke WhatsApp wa.me tanpa wajib login)
+Route::get('/invoice/{sale}/pdf', [SaleController::class, 'publicInvoicePdf'])
+    ->middleware('signed')
+    ->name('sales.public-invoice-pdf');
+
 // Authenticated Routes
 Route::middleware('auth')->group(function () {
     // Logout
