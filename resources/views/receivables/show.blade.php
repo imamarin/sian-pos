@@ -41,10 +41,37 @@
                     </span>
                 </div>
 
-                @if($totalRemainingDebt > 0)
+                <!-- Modal Preview Bukti Pembayaran -->
+<div class="modal fade" id="paymentProofModal" tabindex="-1" aria-labelledby="paymentProofModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="paymentProofModalLabel">Bukti Pembayaran</h6>
+                    <small class="text-muted" id="paymentProofModalFileName"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center bg-light p-3">
+                <img id="paymentProofModalImg" src="" alt="Bukti Pembayaran" class="img-fluid rounded shadow-sm" style="max-height: 70vh;">
+            </div>
+            <div class="modal-footer border-top">
+                <a href="#" id="paymentProofModalOpenTab" target="_blank" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Buka di Tab Baru
+                </a>
+                <a href="#" id="paymentProofModalDownload" class="btn btn-primary btn-sm rounded-pill px-3">
+                    <i class="bi bi-download me-1"></i> Download Bukti
+                </a>
+                <button type="button" class="btn btn-light btn-sm rounded-pill px-3" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if($totalRemainingDebt > 0)
                     <hr>
                     <h6 class="fw-bold mb-3"><i class="bi bi-cash-coin text-success me-2"></i>Form Bayar Hutang Sekaligus</h6>
-                    <form action="{{ route('receivables.pay', $customer->id) }}" method="POST" id="bulkPayForm">
+                    <form action="{{ route('receivables.pay', $customer->id) }}" method="POST" enctype="multipart/form-data" id="bulkPayForm">
                         @csrf
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">Target Alokasi Pembayaran</label>
@@ -89,7 +116,44 @@
 
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">Catatan / Keterangan</label>
-                            <input type="text" name="notes" class="form-control" placeholder="Contoh: Cicilan ke-1 / Pelunasan via BCA...">
+                            <input type="text" name="notes" class="form-control" value="{{ old('notes') }}" placeholder="Contoh: Cicilan ke-1 / Pelunasan via BCA...">
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="inputPaymentProof">
+                                <i class="bi bi-paperclip me-1 text-primary"></i>Upload Bukti Pembayaran <span class="text-muted fw-normal">(Opsional)</span>
+                            </label>
+                            <input
+                                type="file"
+                                name="payment_proof"
+                                id="inputPaymentProof"
+                                class="form-control @error('payment_proof') is-invalid @enderror"
+                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                onchange="previewPaymentProof(this)"
+                            >
+                            <div class="form-text" style="font-size: 0.75rem;">
+                                Format yang didukung: Gambar (JPG, PNG, WEBP) atau PDF. Maksimal 5 MB.
+                            </div>
+                            @error('payment_proof')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                            <div id="paymentProofPreviewBox" class="d-none mt-2 p-2 rounded-3 border bg-light">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <div class="d-flex align-items-center gap-2 min-w-0">
+                                        <img id="paymentProofPreviewImg" src="" alt="Preview Bukti" class="d-none rounded border" style="width: 48px; height: 48px; object-fit: cover;">
+                                        <div id="paymentProofPreviewPdfIcon" class="d-none bg-danger-subtle text-danger rounded d-flex align-items-center justify-content-center flex-shrink-0" style="width: 48px; height: 48px;">
+                                            <i class="bi bi-file-earmark-pdf-fill fs-4"></i>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div id="paymentProofFileName" class="small fw-semibold text-dark text-truncate"></div>
+                                            <div id="paymentProofFileSize" class="text-muted" style="font-size: 0.72rem;"></div>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-danger rounded-circle flex-shrink-0" onclick="clearPaymentProofInput()" title="Hapus file">
+                                        <i class="bi bi-x-lg"></i>
+                                    </button>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Live FIFO Allocation Simulation Box -->
@@ -192,6 +256,7 @@
                                 <th>Metode</th>
                                 <th>Alokasi Nota</th>
                                 <th class="text-end">Total Bayar</th>
+                                <th class="text-center">Bukti</th>
                                 <th class="text-center">Cetak</th>
                             </tr>
                         </thead>
@@ -214,6 +279,35 @@
                                     </td>
                                     <td class="text-end fw-bold text-success">Rp {{ number_format($pmt->total_paid, 0, ',', '.') }}</td>
                                     <td class="text-center">
+                                        @if($pmt->payment_proof)
+                                            @php
+                                                $proofUrl = route('receivables.payment.proof', ['payment' => $pmt->id], false);
+                                                $proofDownloadUrl = route('receivables.payment.proof', ['payment' => $pmt->id, 'download' => 1], false);
+                                                $proofTitle = 'Bukti Pembayaran ' . $pmt->payment_number;
+                                            @endphp
+                                            @if($pmt->isPaymentProofImage())
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-outline-primary btn-sm rounded-pill px-2 py-1"
+                                                    data-proof-url="{{ $proofUrl }}"
+                                                    data-download-url="{{ $proofDownloadUrl }}"
+                                                    data-proof-title="{{ $proofTitle }}"
+                                                    data-proof-name="{{ $pmt->payment_proof_name ?? basename($pmt->payment_proof) }}"
+                                                    onclick="openPaymentProofModal(this)"
+                                                    title="Lihat Bukti Pembayaran"
+                                                >
+                                                    <i class="bi bi-image me-1"></i>Lihat
+                                                </button>
+                                            @else
+                                                <a href="{{ $proofUrl }}" target="_blank" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="Buka Bukti PDF">
+                                                    <i class="bi bi-file-earmark-pdf-fill me-1"></i>PDF
+                                                </a>
+                                            @endif
+                                        @else
+                                            <span class="text-muted small">-</span>
+                                        @endif
+                                    </td>
+                                    <td class="text-center">
                                         <a href="{{ route('receivables.payment.receipt', $pmt->id) }}" target="_blank" class="btn btn-light border btn-sm" title="Cetak Kwitansi">
                                             <i class="bi bi-printer"></i>
                                         </a>
@@ -221,7 +315,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="text-center py-4 text-muted">Belum ada riwayat pembayaran piutang.</td>
+                                    <td colspan="7" class="text-center py-4 text-muted">Belum ada riwayat pembayaran piutang.</td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -232,6 +326,33 @@
                         {{ $payments->links() }}
                     </div>
                 @endif
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Preview Bukti Pembayaran -->
+<div class="modal fade" id="paymentProofModal" tabindex="-1" aria-labelledby="paymentProofModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="paymentProofModalLabel">Bukti Pembayaran</h6>
+                    <small class="text-muted" id="paymentProofModalFileName"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center bg-light p-3">
+                <img id="paymentProofModalImg" src="" alt="Bukti Pembayaran" class="img-fluid rounded shadow-sm" style="max-height: 70vh;">
+            </div>
+            <div class="modal-footer border-top">
+                <a href="#" id="paymentProofModalOpenTab" target="_blank" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Buka di Tab Baru
+                </a>
+                <a href="#" id="paymentProofModalDownload" class="btn btn-primary btn-sm rounded-pill px-3">
+                    <i class="bi bi-download me-1"></i> Download Bukti
+                </a>
+                <button type="button" class="btn btn-light btn-sm rounded-pill px-3" data-bs-dismiss="modal">Tutup</button>
             </div>
         </div>
     </div>
@@ -322,4 +443,76 @@
 </script>
 @endpush
 @endif
+
+@push('scripts')
+<script>
+    function previewPaymentProof(input) {
+        const box = document.getElementById('paymentProofPreviewBox');
+        const img = document.getElementById('paymentProofPreviewImg');
+        const pdfIcon = document.getElementById('paymentProofPreviewPdfIcon');
+        const nameEl = document.getElementById('paymentProofFileName');
+        const sizeEl = document.getElementById('paymentProofFileSize');
+
+        if (!input.files || !input.files[0]) {
+            clearPaymentProofInput();
+            return;
+        }
+
+        const file = input.files[0];
+        const sizeKb = file.size / 1024;
+        const sizeText = sizeKb >= 1024
+            ? (sizeKb / 1024).toFixed(2) + ' MB'
+            : Math.round(sizeKb) + ' KB';
+
+        nameEl.textContent = file.name;
+        sizeEl.textContent = sizeText;
+        box.classList.remove('d-none');
+
+        if (file.type && file.type.startsWith('image/')) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                img.src = e.target.result;
+                img.classList.remove('d-none');
+                pdfIcon.classList.add('d-none');
+            };
+            reader.readAsDataURL(file);
+        } else {
+            img.src = '';
+            img.classList.add('d-none');
+            pdfIcon.classList.remove('d-none');
+        }
+    }
+
+    function clearPaymentProofInput() {
+        const input = document.getElementById('inputPaymentProof');
+        const box = document.getElementById('paymentProofPreviewBox');
+        const img = document.getElementById('paymentProofPreviewImg');
+        const pdfIcon = document.getElementById('paymentProofPreviewPdfIcon');
+
+        if (input) input.value = '';
+        if (img) {
+            img.src = '';
+            img.classList.add('d-none');
+        }
+        if (pdfIcon) pdfIcon.classList.add('d-none');
+        if (box) box.classList.add('d-none');
+    }
+
+    function openPaymentProofModal(btn) {
+        const proofUrl = btn.getAttribute('data-proof-url');
+        const downloadUrl = btn.getAttribute('data-download-url');
+        const title = btn.getAttribute('data-proof-title') || 'Bukti Pembayaran';
+        const fileName = btn.getAttribute('data-proof-name') || '';
+
+        document.getElementById('paymentProofModalLabel').textContent = title;
+        document.getElementById('paymentProofModalFileName').textContent = fileName;
+        document.getElementById('paymentProofModalImg').src = proofUrl;
+        document.getElementById('paymentProofModalOpenTab').href = proofUrl;
+        document.getElementById('paymentProofModalDownload').href = downloadUrl;
+
+        const modalEl = document.getElementById('paymentProofModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+</script>
+@endpush
 @endsection

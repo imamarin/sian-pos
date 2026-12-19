@@ -2524,6 +2524,85 @@ class DebtSystemTest extends TestCase
             ->assertHeader('content-type', 'application/pdf');
         $this->assertStringContainsString('Rekonsiliasi-Shift-' . $shift->id, (string) $pdfResponse->headers->get('content-disposition'));
     }
+
+    public function test_receivable_payment_supports_image_and_pdf_proof_upload(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $customer = Customer::firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 100000, 'cost_price' => 50000]);
+
+        // Create a debt sale of Rp 200.000
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 100000,
+                'subtotal' => 200000,
+                'discount' => 0,
+            ]],
+            'customer_id' => $customer->id,
+            'tax_percentage' => 0,
+            'paid_amount' => 0,
+            'payment_method' => 'debt',
+        ])->assertStatus(200);
+
+        // 1. Invalid file type is rejected
+        $invalidFile = \Illuminate\Http\UploadedFile::fake()->create('malicious.txt', 10, 'text/plain');
+        $this->actingAs($admin)->post(route('receivables.pay', $customer->id), [
+            'amount' => '50000',
+            'payment_method' => 'transfer',
+            'payment_proof' => $invalidFile,
+        ])->assertSessionHasErrors('payment_proof');
+
+        // 2. Upload image proof (PNG) for first installment Rp 80.000
+        $imgFile = \Illuminate\Http\UploadedFile::fake()->image('bukti-bca.png', 400, 400);
+        $this->actingAs($admin)->post(route('receivables.pay', $customer->id), [
+            'amount' => '80.000',
+            'payment_method' => 'transfer',
+            'notes' => 'Cicilan 1 via BCA',
+            'payment_proof' => $imgFile,
+        ])->assertRedirect(route('receivables.show', $customer->id));
+
+        $imgPayment = \App\Models\ReceivablePayment::latest('id')->firstOrFail();
+        $this->assertNotNull($imgPayment->payment_proof);
+        $this->assertEquals('bukti-bca.png', $imgPayment->payment_proof_name);
+        $this->assertTrue($imgPayment->isPaymentProofImage());
+        $this->assertFalse($imgPayment->isPaymentProofPdf());
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($imgPayment->payment_proof);
+
+        // Inline view & download endpoints work for image
+        $this->actingAs($admin)->get(route('receivables.payment.proof', $imgPayment->id))
+            ->assertStatus(200);
+        $this->actingAs($admin)->get(route('receivables.payment.proof', ['payment' => $imgPayment->id, 'download' => 1]))
+            ->assertStatus(200);
+
+        // 3. Upload PDF proof for remaining Rp 120.000
+        $pdfFile = \Illuminate\Http\UploadedFile::fake()->create('mutasi-pelunasan.pdf', 150, 'application/pdf');
+        $this->actingAs($admin)->post(route('receivables.pay', $customer->id), [
+            'amount' => '120000',
+            'payment_method' => 'transfer',
+            'notes' => 'Pelunasan akhir',
+            'payment_proof' => $pdfFile,
+        ])->assertRedirect(route('receivables.show', $customer->id));
+
+        $pdfPayment = \App\Models\ReceivablePayment::latest('id')->firstOrFail();
+        $this->assertNotNull($pdfPayment->payment_proof);
+        $this->assertEquals('mutasi-pelunasan.pdf', $pdfPayment->payment_proof_name);
+        $this->assertTrue($pdfPayment->isPaymentProofPdf());
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($pdfPayment->payment_proof);
+
+        $this->actingAs($admin)->get(route('receivables.payment.proof', $pdfPayment->id))
+            ->assertStatus(200);
+
+        // Receivables show page renders proof buttons for both image and PDF
+        $this->actingAs($admin)->get(route('receivables.show', $customer->id))
+            ->assertStatus(200)
+            ->assertSee(route('receivables.payment.proof', ['payment' => $imgPayment->id], false))
+            ->assertSee(route('receivables.payment.proof', ['payment' => $pdfPayment->id], false));
+    }
 }
 
 

@@ -201,9 +201,16 @@
                                 <td class="text-end fw-bold text-success">Rp {{ number_format($pmt->total_paid, 0, ',', '.') }}</td>
                                 <td>{{ $pmt->user?->name ?? '-' }}</td>
                                 <td class="text-center">
-                                    <a href="{{ route('receivables.payment.receipt', $pmt->id) }}" target="_blank" class="btn btn-light border btn-sm" title="Cetak Kwitansi">
-                                        <i class="bi bi-printer"></i>
-                                    </a>
+                                    <div class="d-inline-flex gap-1">
+                                        @if($pmt->payment_proof)
+                                            <a href="{{ route('receivables.payment.proof', ['payment' => $pmt->id], false) }}" target="_blank" class="btn btn-outline-primary btn-sm" title="Lihat Bukti Pembayaran">
+                                                <i class="bi {{ $pmt->isPaymentProofPdf() ? 'bi-file-earmark-pdf-fill text-danger' : 'bi-image' }}"></i>
+                                            </a>
+                                        @endif
+                                        <a href="{{ route('receivables.payment.receipt', $pmt->id) }}" target="_blank" class="btn btn-light border btn-sm" title="Cetak Kwitansi">
+                                            <i class="bi bi-printer"></i>
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach

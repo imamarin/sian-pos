@@ -11,6 +11,7 @@ use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class ReceivableController extends Controller
 {
@@ -152,11 +153,25 @@ class ReceivableController extends Controller
             'payment_date' => ['nullable', 'date'],
             'sale_id' => ['nullable', 'exists:sales,id'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'payment_proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ], [
             'amount.required' => 'Nominal pembayaran wajib diisi.',
             'amount.gt' => 'Nominal pembayaran harus lebih dari Rp 0.',
             'payment_method.required' => 'Metode pembayaran wajib dipilih.',
+            'payment_proof.file' => 'Bukti pembayaran harus berupa file yang valid.',
+            'payment_proof.mimes' => 'Bukti pembayaran harus berformat gambar (JPG, PNG, WEBP) atau PDF.',
+            'payment_proof.max' => 'Ukuran file bukti pembayaran maksimal 5 MB.',
         ]);
+
+        $uploadedProofPath = null;
+        if ($request->hasFile('payment_proof')) {
+            $file = $request->file('payment_proof');
+            $uploadedProofPath = $file->store('payment-proofs/receivables', 'public');
+            $validated['payment_proof'] = $uploadedProofPath;
+            $validated['payment_proof_name'] = $file->getClientOriginalName();
+        } else {
+            unset($validated['payment_proof']);
+        }
 
         try {
             $payment = $this->debtService->payCustomerReceivable($customer, $validated, Auth::id());
@@ -165,8 +180,30 @@ class ReceivableController extends Controller
                 ->with('success', "Pembayaran piutang #{$payment->payment_number} sebesar Rp " . number_format($payment->total_paid, 0, ',', '.') . " berhasil disimpan dan dialokasikan ke " . $payment->allocations->count() . " nota!")
                 ->with('last_payment_id', $payment->id);
         } catch (Exception $e) {
+            if ($uploadedProofPath && Storage::disk('public')->exists($uploadedProofPath)) {
+                Storage::disk('public')->delete($uploadedProofPath);
+            }
+
             return back()->withInput()->with('error', 'Gagal memproses pembayaran piutang: ' . $e->getMessage());
         }
+    }
+
+    public function showPaymentProof(Request $request, ReceivablePayment $payment)
+    {
+        if (!$payment->payment_proof || !Storage::disk('public')->exists($payment->payment_proof)) {
+            abort(404, 'File bukti pembayaran tidak ditemukan.');
+        }
+
+        $filename = $payment->payment_proof_name ?: basename($payment->payment_proof);
+        $safeFilename = str_replace(['"', '\\', "\r", "\n"], '_', $filename);
+
+        if ($request->boolean('download')) {
+            return Storage::disk('public')->download($payment->payment_proof, $safeFilename);
+        }
+
+        return response()->file(Storage::disk('public')->path($payment->payment_proof), [
+            'Content-Disposition' => 'inline; filename="' . $safeFilename . '"',
+        ]);
     }
 
     public function printPaymentReceipt(ReceivablePayment $payment)

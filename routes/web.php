@@ -165,6 +165,7 @@ Route::middleware('auth')->group(function () {
     Route::prefix('receivables')->name('receivables.')->middleware('permission:receivables.manage')->group(function () {
         Route::get('/', [ReceivableController::class, 'index'])->name('index');
         Route::get('/payments/{payment}/receipt', [ReceivableController::class, 'printPaymentReceipt'])->name('payment.receipt');
+        Route::get('/payments/{payment}/proof', [ReceivableController::class, 'showPaymentProof'])->name('payment.proof');
         Route::get('/{customer}', [ReceivableController::class, 'show'])->name('show');
         Route::post('/{customer}/pay', [ReceivableController::class, 'storePayment'])->name('pay');
     });

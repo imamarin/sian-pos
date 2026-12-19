@@ -110,6 +110,8 @@ class DebtService
                 'total_paid' => $amount,
                 'payment_method' => $paymentMethod,
                 'notes' => $data['notes'] ?? null,
+                'payment_proof' => $data['payment_proof'] ?? null,
+                'payment_proof_name' => $data['payment_proof_name'] ?? null,
             ]);
 
             $remainingToAllocate = $amount;
@@ -161,7 +163,12 @@ class DebtService
                 action: 'paid',
                 description: "Menerima pembayaran piutang #{$paymentNumber} dari {$customer->name} sebesar Rp " . number_format($amount, 0, ',', '.') . ' (' . strtoupper($paymentMethod) . ')',
                 subject: $customer,
-                newValues: ['payment_number' => $paymentNumber, 'amount' => $amount, 'payment_method' => $paymentMethod],
+                newValues: [
+                    'payment_number' => $paymentNumber,
+                    'amount' => $amount,
+                    'payment_method' => $paymentMethod,
+                    'has_payment_proof' => !empty($data['payment_proof']),
+                ],
                 branchId: $payment->branch_id
             );
 
@@ -222,6 +229,8 @@ class DebtService
                 'total_paid' => $amount,
                 'payment_method' => $paymentMethod,
                 'notes' => $data['notes'] ?? null,
+                'payment_proof' => $data['payment_proof'] ?? null,
+                'payment_proof_name' => $data['payment_proof_name'] ?? null,
             ]);
 
             $remainingToAllocate = $amount;

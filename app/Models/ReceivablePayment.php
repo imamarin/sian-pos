@@ -19,6 +19,8 @@ class ReceivablePayment extends Model
         'total_paid',
         'payment_method',
         'notes',
+        'payment_proof',
+        'payment_proof_name',
     ];
 
     protected function casts(): array
@@ -52,6 +54,26 @@ class ReceivablePayment extends Model
     public function allocations()
     {
         return $this->hasMany(ReceivablePaymentAllocation::class);
+    }
+
+    public function isPaymentProofImage(): bool
+    {
+        if (!$this->payment_proof) {
+            return false;
+        }
+
+        $ext = strtolower(pathinfo($this->payment_proof, PATHINFO_EXTENSION));
+
+        return in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
+    }
+
+    public function isPaymentProofPdf(): bool
+    {
+        if (!$this->payment_proof) {
+            return false;
+        }
+
+        return strtolower(pathinfo($this->payment_proof, PATHINFO_EXTENSION)) === 'pdf';
     }
 }
 
