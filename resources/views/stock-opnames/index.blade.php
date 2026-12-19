@@ -101,6 +101,7 @@
                                 @forelse($filteredDetails as $idx => $det)
                                     @php
                                         $detDiffVal = (float) $det->difference * (float) $det->cost_price;
+                                        $fmtQty = fn ($v) => rtrim(rtrim(number_format((float) $v, 3, ',', '.'), '0'), ',');
                                     @endphp
                                     <tr>
                                         <td>{{ $filteredDetails->firstItem() + $idx }}</td>
@@ -127,13 +128,13 @@
                                                 <span class="text-muted">Produk Dihapus</span>
                                             @endif
                                         </td>
-                                        <td class="text-center">{{ $det->system_stock }}</td>
-                                        <td class="text-center fw-bold">{{ $det->physical_stock }}</td>
+                                        <td class="text-center">{{ $fmtQty($det->system_stock) }}</td>
+                                        <td class="text-center fw-bold">{{ $fmtQty($det->physical_stock) }}</td>
                                         <td class="text-center">
-                                            @if($det->difference > 0)
-                                                <span class="badge bg-success px-2">+{{ $det->difference }}</span>
-                                            @elseif($det->difference < 0)
-                                                <span class="badge bg-danger px-2">{{ $det->difference }}</span>
+                                            @if((float) $det->difference > 0)
+                                                <span class="badge bg-success px-2">+{{ $fmtQty($det->difference) }}</span>
+                                            @elseif((float) $det->difference < 0)
+                                                <span class="badge bg-danger px-2">-{{ $fmtQty(abs((float) $det->difference)) }}</span>
                                             @else
                                                 <span class="badge bg-secondary px-2">0</span>
                                             @endif
@@ -209,9 +210,10 @@
                         <tbody>
                             @forelse($opnames as $index => $op)
                                 @php
-                                    $opSysStock = (int) $op->details->sum('system_stock');
-                                    $opPhysStock = (int) $op->details->sum('physical_stock');
-                                    $opDiff = (int) $op->details->sum('difference');
+                                    $opSysStock = round((float) $op->details->sum('system_stock'), 3);
+                                    $opPhysStock = round((float) $op->details->sum('physical_stock'), 3);
+                                    $opDiff = round((float) $op->details->sum('difference'), 3);
+                                    $opDiffFmt = rtrim(rtrim(number_format(abs($opDiff), 3, ',', '.'), '0'), ',');
                                     $opPct = $opSysStock > 0 ? round(($opDiff / $opSysStock) * 100, 2) : ($opPhysStock > 0 ? 100.0 : 0.0);
                                     $opPctText = $opPct == 0
                                         ? '0%'
@@ -234,9 +236,9 @@
                                     </td>
                                     <td class="text-center">
                                         @if($opDiff > 0)
-                                            <span class="badge bg-success px-2 py-1">+{{ $opDiff }}</span>
+                                            <span class="badge bg-success px-2 py-1">+{{ $opDiffFmt }}</span>
                                         @elseif($opDiff < 0)
-                                            <span class="badge bg-danger px-2 py-1">{{ $opDiff }}</span>
+                                            <span class="badge bg-danger px-2 py-1">-{{ $opDiffFmt }}</span>
                                         @else
                                             <span class="badge bg-secondary px-2 py-1">0</span>
                                         @endif
@@ -334,10 +336,11 @@
                                         {{ $r->records_count }} kali opname
                                     </td>
                                     <td class="text-center">
-                                        @if($r->total_difference > 0)
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2">+{{ $r->total_difference }}</span>
-                                        @elseif($r->total_difference < 0)
-                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2">{{ $r->total_difference }}</span>
+                                        @php $rDiffFmt = rtrim(rtrim(number_format(abs((float) $r->total_difference), 3, ',', '.'), '0'), ','); @endphp
+                                        @if((float) $r->total_difference > 0)
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2">+{{ $rDiffFmt }}</span>
+                                        @elseif((float) $r->total_difference < 0)
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2">-{{ $rDiffFmt }}</span>
                                         @else
                                             <span class="text-muted">0</span>
                                         @endif

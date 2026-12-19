@@ -63,30 +63,34 @@
                 </thead>
                 <tbody>
                     @php
-                        $totalDiffValue = 0;
-                        $totalSystemStock = 0;
-                        $totalPhysicalStock = 0;
-                        $totalDiffUnit = 0;
+                        $totalDiffValue = 0.0;
+                        $totalSystemStock = 0.0;
+                        $totalPhysicalStock = 0.0;
+                        $totalDiffUnit = 0.0;
+                        $fmtQty = fn ($v) => rtrim(rtrim(number_format((float) $v, 3, ',', '.'), '0'), ',');
                     @endphp
                     @foreach($stockOpname->details as $index => $det)
                         @php
-                            $diffValue = $det->difference * $det->cost_price;
+                            $sysQty = (float) $det->system_stock;
+                            $physQty = (float) $det->physical_stock;
+                            $diffQty = (float) $det->difference;
+                            $diffValue = $diffQty * (float) $det->cost_price;
                             $totalDiffValue += $diffValue;
-                            $totalSystemStock += $det->system_stock;
-                            $totalPhysicalStock += $det->physical_stock;
-                            $totalDiffUnit += $det->difference;
+                            $totalSystemStock += $sysQty;
+                            $totalPhysicalStock += $physQty;
+                            $totalDiffUnit += $diffQty;
                         @endphp
                         <tr>
                             <td>{{ $index + 1 }}</td>
                             <td><span class="badge bg-light text-dark border font-monospace">{{ $det->product?->sku }}</span></td>
                             <td class="fw-semibold text-dark">{{ $det->product?->name }}</td>
-                            <td class="text-center">{{ $det->system_stock }}</td>
-                            <td class="text-center fw-bold">{{ $det->physical_stock }}</td>
+                            <td class="text-center">{{ $fmtQty($sysQty) }}</td>
+                            <td class="text-center fw-bold">{{ $fmtQty($physQty) }}</td>
                             <td class="text-center">
-                                @if($det->difference > 0)
-                                    <span class="badge bg-success px-3 py-1">+{{ $det->difference }}</span>
-                                @elseif($det->difference < 0)
-                                    <span class="badge bg-danger px-3 py-1">{{ $det->difference }}</span>
+                                @if($diffQty > 0)
+                                    <span class="badge bg-success px-3 py-1">+{{ $fmtQty($diffQty) }}</span>
+                                @elseif($diffQty < 0)
+                                    <span class="badge bg-danger px-3 py-1">-{{ $fmtQty(abs($diffQty)) }}</span>
                                 @else
                                     <span class="badge bg-secondary px-3 py-1">Cocok (0)</span>
                                 @endif
@@ -117,6 +121,9 @@
                     @endforeach
                 </tbody>
                 @php
+                    $totalSystemStock = round($totalSystemStock, 3);
+                    $totalPhysicalStock = round($totalPhysicalStock, 3);
+                    $totalDiffUnit = round($totalDiffUnit, 3);
                     if ($totalSystemStock > 0) {
                         $totalDiffPct = round(($totalDiffUnit / $totalSystemStock) * 100, 2);
                     } else {
@@ -129,10 +136,10 @@
                 <tfoot class="table-light fw-bold">
                     <tr>
                         <td colspan="3" class="text-end">Total Keseluruhan:</td>
-                        <td class="text-center">{{ $totalSystemStock }}</td>
-                        <td class="text-center">{{ $totalPhysicalStock }}</td>
+                        <td class="text-center">{{ $fmtQty($totalSystemStock) }}</td>
+                        <td class="text-center">{{ $fmtQty($totalPhysicalStock) }}</td>
                         <td class="text-center {{ $totalDiffUnit < 0 ? 'text-danger' : ($totalDiffUnit > 0 ? 'text-success' : 'text-dark') }}">
-                            {{ $totalDiffUnit > 0 ? '+' : '' }}{{ $totalDiffUnit }}
+                            {{ $totalDiffUnit > 0 ? '+' . $fmtQty($totalDiffUnit) : ($totalDiffUnit < 0 ? '-' . $fmtQty(abs($totalDiffUnit)) : '0') }}
                         </td>
                         <td class="text-center {{ $totalDiffPct < 0 ? 'text-danger' : ($totalDiffPct > 0 ? 'text-success' : 'text-dark') }}">
                             {{ $formattedTotalDiffPct }}

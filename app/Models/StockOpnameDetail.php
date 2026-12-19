@@ -22,9 +22,9 @@ class StockOpnameDetail extends Model
     protected function casts(): array
     {
         return [
-            'system_stock' => 'integer',
-            'physical_stock' => 'integer',
-            'difference' => 'integer',
+            'system_stock' => 'decimal:3',
+            'physical_stock' => 'decimal:3',
+            'difference' => 'decimal:3',
             'cost_price' => 'decimal:2',
         ];
     }
@@ -44,14 +44,14 @@ class StockOpnameDetail extends Model
      */
     public function getDifferencePercentageAttribute(): float
     {
-        $sys = (int) $this->system_stock;
-        $diff = (int) $this->difference;
+        $sys = (float) $this->system_stock;
+        $diff = (float) $this->difference;
 
         if ($sys > 0) {
             return round(($diff / $sys) * 100, 2);
         }
 
-        return ((int) $this->physical_stock) > 0 ? 100.0 : 0.0;
+        return ((float) $this->physical_stock) > 0 ? 100.0 : 0.0;
     }
 
     /**

@@ -2603,6 +2603,63 @@ class DebtSystemTest extends TestCase
             ->assertSee(route('receivables.payment.proof', ['payment' => $imgPayment->id], false))
             ->assertSee(route('receivables.payment.proof', ['payment' => $pdfPayment->id], false));
     }
+
+    public function test_stock_opname_accepts_and_persists_decimal_physical_stock(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 10.5]);
+
+        // Form renders step="any" so browser accepts decimals
+        $this->actingAs($admin)->get(route('stock-opnames.create'))
+            ->assertStatus(200)
+            ->assertSee('step="any"', false);
+
+        // Submit decimal physical_stock (dot format)
+        $this->actingAs($admin)->post(route('stock-opnames.store'), [
+            'opname_date' => now()->toDateString(),
+            'notes' => 'Opname stok desimal',
+            'items' => [[
+                'product_id' => $product->id,
+                'physical_stock' => '8.25',
+                'notes' => 'Susut timbangan',
+            ]],
+        ])->assertRedirect(route('stock-opnames.index'))
+          ->assertSessionHasNoErrors();
+
+        $this->assertEquals(8.25, (float) $product->fresh()->stock);
+
+        $opname = \App\Models\StockOpname::latest('id')->firstOrFail();
+        $detail = $opname->details()->firstOrFail();
+        $this->assertEquals(10.5, (float) $detail->system_stock);
+        $this->assertEquals(8.25, (float) $detail->physical_stock);
+        $this->assertEquals(-2.25, (float) $detail->difference);
+
+        // Submit decimal physical_stock with comma separator ("9,75")
+        $this->actingAs($admin)->post(route('stock-opnames.store'), [
+            'opname_date' => now()->toDateString(),
+            'notes' => 'Opname koma desimal',
+            'items' => [[
+                'product_id' => $product->id,
+                'physical_stock' => '9,75',
+                'notes' => '',
+            ]],
+        ])->assertRedirect(route('stock-opnames.index'))
+          ->assertSessionHasNoErrors();
+
+        $this->assertEquals(9.75, (float) $product->fresh()->stock);
+
+        // Detail & index pages display formatted decimals cleanly
+        $this->actingAs($admin)->get(route('stock-opnames.show', $opname->id))
+            ->assertStatus(200)
+            ->assertSee('10,5')
+            ->assertSee('8,25')
+            ->assertSee('-2,25');
+
+        $this->actingAs($admin)->get(route('stock-opnames.index'))
+            ->assertStatus(200)
+            ->assertSee('-2,25');
+    }
 }
 
 

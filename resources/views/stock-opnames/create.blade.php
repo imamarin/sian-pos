@@ -63,8 +63,9 @@
                                 <select name="items[0][product_id]" class="form-select product-select" required onchange="handleProductSelect(this, 0)">
                                     <option value="">Pilih Produk...</option>
                                     @foreach($products as $p)
-                                        <option value="{{ $p->id }}" data-stock="{{ $p->stock }}" data-unit="{{ $p->unit?->short_name ?? 'pcs' }}">
-                                            {{ $p->name }} (SKU: {{ $p->sku }}) - Stok: {{ $p->stock }}
+                                        @php $stockClean = rtrim(rtrim(number_format((float) $p->stock, 3, '.', ''), '0'), '.'); @endphp
+                                        <option value="{{ $p->id }}" data-stock="{{ $stockClean }}" data-unit="{{ $p->unit?->short_name ?? 'pcs' }}">
+                                            {{ $p->name }} (SKU: {{ $p->sku }}) - Stok: {{ rtrim(rtrim(number_format((float) $p->stock, 3, ',', '.'), '0'), ',') }}
                                         </option>
                                     @endforeach
                                 </select>
@@ -73,7 +74,7 @@
                                 <span class="fw-bold system-stock-text">0</span>
                             </td>
                             <td>
-                                <input type="number" name="items[0][physical_stock]" class="form-control text-center physical-input" value="0" min="0" required oninput="calcDiff(0)">
+                                <input type="number" name="items[0][physical_stock]" class="form-control text-center physical-input" value="0" min="0" step="any" inputmode="decimal" required oninput="calcDiff(0)">
                             </td>
                             <td class="text-center">
                                 <span class="fw-bold diff-badge badge bg-secondary">0</span>
@@ -170,8 +171,9 @@
 <template id="productOptionsTemplate">
     <option value="">Pilih Produk...</option>
     @foreach($products as $p)
-        <option value="{{ $p->id }}" data-stock="{{ $p->stock }}" data-unit="{{ $p->unit?->short_name ?? 'pcs' }}">
-            {{ $p->name }} (SKU: {{ $p->sku }}) - Stok: {{ $p->stock }}
+        @php $stockClean = rtrim(rtrim(number_format((float) $p->stock, 3, '.', ''), '0'), '.'); @endphp
+        <option value="{{ $p->id }}" data-stock="{{ $stockClean }}" data-unit="{{ $p->unit?->short_name ?? 'pcs' }}">
+            {{ $p->name }} (SKU: {{ $p->sku }}) - Stok: {{ rtrim(rtrim(number_format((float) $p->stock, 3, ',', '.'), '0'), ',') }}
         </option>
     @endforeach
 </template>
@@ -492,7 +494,7 @@
                 <span class="fw-bold system-stock-text">0</span>
             </td>
             <td>
-                <input type="number" name="items[${rowIndex}][physical_stock]" class="form-control text-center physical-input" value="0" min="0" required oninput="calcDiff(${rowIndex})">
+                <input type="number" name="items[${rowIndex}][physical_stock]" class="form-control text-center physical-input" value="0" min="0" step="any" inputmode="decimal" required oninput="calcDiff(${rowIndex})">
             </td>
             <td class="text-center">
                 <span class="fw-bold diff-badge badge bg-secondary">0</span>
@@ -530,15 +532,24 @@
         }
     }
 
+    function formatQtyDecimal(val) {
+        const rounded = Math.round((Number(val) || 0) * 1000) / 1000;
+        return rounded.toString();
+    }
+
     function handleProductSelect(select, index) {
         const row = select.closest('tr');
         const selectedOption = select.options[select.selectedIndex];
-        const stock = parseInt(selectedOption.getAttribute('data-stock') || 0);
+        const stock = parseFloat(selectedOption.getAttribute('data-stock') || '0') || 0;
+        const stockText = formatQtyDecimal(stock);
 
-        row.querySelector('.system-stock-text').innerText = stock;
+        const sysEl = row.querySelector('.system-stock-text');
+        sysEl.dataset.stock = stockText;
+        sysEl.innerText = stockText.replace('.', ',');
+
         const physicalInput = row.querySelector('.physical-input');
-        if (physicalInput.value === '0') {
-            physicalInput.value = stock; // set default to match system
+        if (physicalInput.value === '0' || physicalInput.value === '') {
+            physicalInput.value = stockText; // set default to match system
         }
 
         calcRowDiff(row);
@@ -550,12 +561,15 @@
     }
 
     function calcRowDiff(row) {
-        const systemStock = parseInt(row.querySelector('.system-stock-text').innerText || 0);
-        const physicalStock = parseInt(row.querySelector('.physical-input').value || 0);
-        const diff = physicalStock - systemStock;
+        const sysEl = row.querySelector('.system-stock-text');
+        const systemStock = parseFloat(sysEl.dataset.stock ?? (sysEl.innerText || '0').replace(',', '.')) || 0;
+        const physicalRaw = (row.querySelector('.physical-input').value || '0').toString().replace(',', '.');
+        const physicalStock = parseFloat(physicalRaw) || 0;
+        const diff = Math.round((physicalStock - systemStock) * 1000) / 1000;
+        const diffFormatted = formatQtyDecimal(Math.abs(diff)).replace('.', ',');
 
         const badge = row.querySelector('.diff-badge');
-        badge.innerText = (diff > 0 ? '+' : '') + diff;
+        badge.innerText = diff === 0 ? '0' : ((diff > 0 ? '+' : '-') + diffFormatted);
 
         let pct = 0;
         if (systemStock > 0) {

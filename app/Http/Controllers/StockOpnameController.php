@@ -53,7 +53,7 @@ class StockOpnameController extends Controller
                     'reason_key' => $reasonKey,
                     'products_count' => $group->pluck('product_id')->unique()->count(),
                     'records_count' => $group->count(),
-                    'total_difference' => (int) $group->sum('difference'),
+                    'total_difference' => round((float) $group->sum('difference'), 3),
                     'total_diff_value' => (float) $group->sum(fn ($r) => (float) $r->difference * (float) $r->cost_price),
                 ];
             });
@@ -71,7 +71,7 @@ class StockOpnameController extends Controller
                 'label' => $reasonName,
                 'products_count' => (int) ($stat?->products_count ?? 0),
                 'records_count' => (int) ($stat?->records_count ?? 0),
-                'total_difference' => (int) ($stat?->total_difference ?? 0),
+                'total_difference' => round((float) ($stat?->total_difference ?? 0), 3),
                 'total_diff_value' => (float) ($stat?->total_diff_value ?? 0),
                 'is_master' => true,
             ]);
@@ -88,7 +88,7 @@ class StockOpnameController extends Controller
                 'label' => $key,
                 'products_count' => (int) $stat->products_count,
                 'records_count' => (int) $stat->records_count,
-                'total_difference' => (int) $stat->total_difference,
+                'total_difference' => round((float) $stat->total_difference, 3),
                 'total_diff_value' => (float) $stat->total_diff_value,
                 'is_master' => false,
             ]);
@@ -102,7 +102,7 @@ class StockOpnameController extends Controller
                 'label' => 'Tanpa Keterangan / Alasan',
                 'products_count' => (int) $emptyStat->products_count,
                 'records_count' => (int) $emptyStat->records_count,
-                'total_difference' => (int) $emptyStat->total_difference,
+                'total_difference' => round((float) $emptyStat->total_difference, 3),
                 'total_diff_value' => (float) $emptyStat->total_diff_value,
                 'is_master' => false,
             ]);
@@ -201,14 +201,27 @@ class StockOpnameController extends Controller
 
     public function store(Request $request)
     {
+        // Normalisasi tanda koma desimal (mis. "2,5" -> "2.5") agar kompatibel di semua browser/locale
+        if (is_array($request->input('items'))) {
+            $normalizedItems = [];
+            foreach ($request->input('items') as $k => $item) {
+                if (is_array($item) && isset($item['physical_stock']) && is_string($item['physical_stock'])) {
+                    $item['physical_stock'] = str_replace(',', '.', trim($item['physical_stock']));
+                }
+                $normalizedItems[$k] = $item;
+            }
+            $request->merge(['items' => $normalizedItems]);
+        }
+
         $request->validate([
             'opname_date' => ['required', 'date'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'exists:products,id'],
-            'items.*.physical_stock' => ['required', 'integer', 'min:0'],
+            'items.*.physical_stock' => ['required', 'numeric', 'min:0'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],
         ], [
             'items.required' => 'Pilih minimal satu produk untuk diopname.',
+            'items.*.physical_stock.numeric' => 'Stok fisik nyata harus berupa angka yang valid (mendukung desimal).',
         ]);
 
         try {
@@ -228,9 +241,9 @@ class StockOpnameController extends Controller
 
                 foreach ($request->input('items') as $item) {
                     $product = Product::where('id', $item['product_id'])->lockForUpdate()->firstOrFail();
-                    $systemStock = (int) $product->stock;
-                    $physicalStock = (int) $item['physical_stock'];
-                    $difference = $physicalStock - $systemStock;
+                    $systemStock = round((float) $product->stock, 3);
+                    $physicalStock = round((float) $item['physical_stock'], 3);
+                    $difference = round($physicalStock - $systemStock, 3);
 
                     $itemNote = trim((string) ($item['notes'] ?? ''));
                     if ($itemNote === '__add_new__') {
