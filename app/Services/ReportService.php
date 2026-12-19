@@ -1068,6 +1068,242 @@ class ReportService
     }
 
     /**
+     * Detail drill-down untuk 3 kartu KPI Laporan Pendapatan Harian:
+     * - sales        : daftar nota pembentuk Total Penjualan (Omset)
+     * - real-payment : daftar uang riil masuk (Cash, TF, QRIS) dari penjualan + pelunasan piutang
+     * - credit       : daftar nota kasbon pembentuk Total Credit (Piutang Baru)
+     */
+    public function getIncomeDetail(Carbon $start, Carbon $end, string $type): array
+    {
+        $salesQuery = Sale::with([
+            'customer',
+            'user',
+            'details',
+            'returns.details',
+            'returns.exchanges',
+            'paymentAllocations.receivablePayment',
+            'payments',
+        ])
+            ->where('status', 'completed')
+            ->whereBetween('transaction_date', [$start, $end])
+            ->orderBy('transaction_date', 'asc');
+        BranchContext::applyScope($salesQuery, 'branch_id');
+        $sales = $salesQuery->get();
+
+        $subsequentPaymentsQuery = ReceivablePayment::with(['customer', 'user', 'allocations.sale'])
+            ->whereBetween('payment_date', [$start, $end])
+            ->where('payment_method', '!=', 'return')
+            ->where(function ($q) {
+                $q->whereNull('notes')
+                  ->orWhere(function ($sq) {
+                      $sq->where('notes', 'not like', 'Uang Muka (DP)%')
+                         ->where('notes', 'not like', 'Potongan Retur%');
+                  });
+            })
+            ->orderBy('payment_date', 'asc');
+        BranchContext::applyScope($subsequentPaymentsQuery, 'branch_id');
+        $subsequentPayments = $subsequentPaymentsQuery->get();
+
+        $shippingDrawerMap = CashTransaction::query()
+            ->where('type', 'out')
+            ->where('category', 'shipping')
+            ->where('reference_type', Sale::class)
+            ->whereIn('reference_id', $sales->pluck('id'))
+            ->pluck('amount', 'reference_id');
+
+        $salesRows = collect();
+        $realPaymentRows = collect();
+        $creditRows = collect();
+
+        foreach ($sales as $sale) {
+            $grandTotal = (float) $sale->grand_total;
+            $shippingCost = (float) $sale->shipping_cost;
+            $productGrossTotal = max(0.0, $grandTotal - $shippingCost);
+
+            $saleModal = 0.0;
+            foreach ($sale->details as $detail) {
+                $saleModal += ((float) $detail->qty * (float) $detail->cost_price);
+            }
+
+            $returnedRevenue = 0.0;
+            $returnedModal = 0.0;
+            foreach ($sale->returns as $saleReturn) {
+                if ($saleReturn->is_exchange && $saleReturn->exchanges->isEmpty() && (float) $saleReturn->exchange_total <= 0) {
+                    continue;
+                }
+                $returnedRevenue += $saleReturn->net_returned_amount;
+                foreach ($saleReturn->details as $retDetail) {
+                    $origDetail = $sale->details->firstWhere('product_id', $retDetail->product_id);
+                    $unitCost = (float) ($retDetail->cost_price > 0 ? $retDetail->cost_price : ($origDetail?->cost_price ?? 0));
+                    $returnedModal += ($unitCost * (float) $retDetail->qty);
+                }
+                foreach ($saleReturn->exchanges as $exDetail) {
+                    $returnedModal -= ((float) $exDetail->cost_price * (float) $exDetail->qty);
+                }
+            }
+
+            $netProductSales = max(0.0, $productGrossTotal - $returnedRevenue);
+            $netGrandTotal = max(0.0, $grandTotal - $returnedRevenue);
+            $netSaleModal = max(0.0, $saleModal - $returnedModal);
+            $labaKotor = $netProductSales - $netSaleModal;
+
+            $salesRows->push((object) [
+                'sale' => $sale,
+                'transaction_date' => $sale->transaction_date,
+                'product_gross_total' => $productGrossTotal,
+                'returned_revenue' => $returnedRevenue,
+                'net_sales' => $netProductSales,
+                'modal' => $netSaleModal,
+                'laba_kotor' => $labaKotor,
+            ]);
+
+            $shippingFromDrawer = (float) ($shippingDrawerMap[$sale->id] ?? 0.0);
+            $effectiveCustomerTarget = ($shippingCost > 0 && $shippingFromDrawer <= 0)
+                ? $netProductSales
+                : $netGrandTotal;
+
+            $rowCash = 0.0;
+            $rowTf = 0.0;
+            $rowQris = 0.0;
+            $addMethod = function (string $method, float $amt) use (&$rowCash, &$rowTf, &$rowQris) {
+                if ($amt == 0.0) {
+                    return;
+                }
+                $m = strtolower($method);
+                if ($m === 'cash') {
+                    $rowCash += $amt;
+                } elseif ($m === 'qris') {
+                    $rowQris += $amt;
+                } else {
+                    $rowTf += $amt;
+                }
+            };
+
+            if ($sale->payment_method === 'debt') {
+                $postCheckoutAllocated = 0.0;
+                foreach ($sale->paymentAllocations as $alloc) {
+                    $notes = (string) ($alloc->receivablePayment?->notes ?? '');
+                    if (!str_starts_with($notes, 'Uang Muka (DP)')) {
+                        $postCheckoutAllocated += (float) $alloc->amount;
+                    }
+                }
+
+                $initialDp = max(0.0, min($grandTotal, (float) $sale->paid_amount - $postCheckoutAllocated));
+                $initialCredit = max(0.0, $grandTotal - $initialDp);
+
+                $creditReducedByReturn = min($initialCredit, $returnedRevenue);
+                $netInitialCredit = max(0.0, $initialCredit - $creditReducedByReturn);
+                $dpReducedByReturn = max(0.0, $returnedRevenue - $creditReducedByReturn);
+                $netInitialDp = max(0.0, $initialDp - $dpReducedByReturn);
+
+                if ($netInitialDp > 0) {
+                    $addMethod($sale->dp_payment_method ?? 'cash', $netInitialDp);
+                }
+
+                if ($netInitialCredit > 0 || $initialCredit > 0) {
+                    $creditRows->push((object) [
+                        'sale' => $sale,
+                        'transaction_date' => $sale->transaction_date,
+                        'grand_total' => $grandTotal,
+                        'returned_revenue' => $returnedRevenue,
+                        'initial_dp' => $netInitialDp,
+                        'dp_method' => $sale->dp_payment_method,
+                        'net_credit' => $netInitialCredit,
+                        'current_remaining_debt' => max(0.0, (float) $sale->grand_total - (float) $sale->paid_amount),
+                    ]);
+                }
+            } elseif ($sale->payment_method === 'split' && $sale->payments->isNotEmpty()) {
+                $totalSplitNet = (float) $sale->payments->sum('amount');
+                $scaleRatio = ($totalSplitNet > 0 && $grandTotal > 0) ? ($effectiveCustomerTarget / $totalSplitNet) : 1.0;
+
+                foreach ($sale->payments as $sp) {
+                    $effectiveAmount = round((float) $sp->amount * $scaleRatio, 2);
+                    $addMethod($sp->payment_method ?? 'cash', $effectiveAmount);
+                }
+            } else {
+                $addMethod($sale->payment_method ?? 'cash', $effectiveCustomerTarget);
+            }
+
+            if ($shippingFromDrawer > 0) {
+                $rowCash -= $shippingFromDrawer;
+            }
+
+            $realTotal = $rowCash + $rowTf + $rowQris;
+            if ($realTotal != 0.0 || $shippingFromDrawer > 0) {
+                $realPaymentRows->push((object) [
+                    'source' => 'sale',
+                    'timestamp' => $sale->transaction_date,
+                    'reference_number' => $sale->invoice_number,
+                    'sale' => $sale,
+                    'payment' => null,
+                    'customer' => $sale->customer,
+                    'user' => $sale->user,
+                    'method_label' => $sale->payment_method === 'debt'
+                        ? ('DP ' . strtoupper((string) ($sale->dp_payment_method ?? 'cash')))
+                        : strtoupper((string) ($sale->payment_method ?? 'cash')),
+                    'cash' => $rowCash,
+                    'tf' => $rowTf,
+                    'qris' => $rowQris,
+                    'total' => $realTotal,
+                    'shipping_from_drawer' => $shippingFromDrawer,
+                    'notes' => $sale->payment_method === 'debt' ? 'Uang Muka (DP) transaksi kasbon' : ($sale->notes ?? ''),
+                ]);
+            }
+        }
+
+        foreach ($subsequentPayments as $payment) {
+            $paidAmount = (float) $payment->total_paid;
+            $method = strtolower((string) ($payment->payment_method ?? 'cash'));
+            $pCash = $method === 'cash' ? $paidAmount : 0.0;
+            $pQris = $method === 'qris' ? $paidAmount : 0.0;
+            $pTf = ($method !== 'cash' && $method !== 'qris') ? $paidAmount : 0.0;
+
+            $realPaymentRows->push((object) [
+                'source' => 'repayment',
+                'timestamp' => $payment->payment_date,
+                'reference_number' => $payment->payment_number,
+                'sale' => null,
+                'payment' => $payment,
+                'customer' => $payment->customer,
+                'user' => $payment->user,
+                'method_label' => strtoupper($method),
+                'cash' => $pCash,
+                'tf' => $pTf,
+                'qris' => $pQris,
+                'total' => $paidAmount,
+                'shipping_from_drawer' => 0.0,
+                'notes' => $payment->notes ?? 'Pelunasan / cicilan piutang',
+            ]);
+        }
+
+        $realPaymentRows = $realPaymentRows
+            ->sortBy(fn ($r) => $r->timestamp?->timestamp ?? 0)
+            ->values();
+
+        return [
+            'type' => $type,
+            'sales_rows' => $salesRows,
+            'real_payment_rows' => $realPaymentRows,
+            'credit_rows' => $creditRows,
+            'summary' => [
+                'total_transactions' => $salesRows->count(),
+                'total_penjualan' => (float) $salesRows->sum('net_sales'),
+                'total_modal' => (float) $salesRows->sum('modal'),
+                'total_laba_kotor' => (float) $salesRows->sum('laba_kotor'),
+                'total_pembayaran_real_kios' => (float) $realPaymentRows->sum('total'),
+                'total_cash' => (float) $realPaymentRows->sum('cash'),
+                'total_tf' => (float) $realPaymentRows->sum('tf'),
+                'total_qris' => (float) $realPaymentRows->sum('qris'),
+                'total_debt_repayment' => (float) $realPaymentRows->where('source', 'repayment')->sum('total'),
+                'repayment_count' => $realPaymentRows->where('source', 'repayment')->count(),
+                'total_credit' => (float) $creditRows->sum('net_credit'),
+                'total_credit_remaining_now' => (float) $creditRows->sum('current_remaining_debt'),
+                'credit_count' => $creditRows->count(),
+            ],
+        ];
+    }
+
+    /**
      * 8. Get Profit Allocation Report (Laporan Alokasi / Pembagian Laba Kotor).
      */
     public static function defaultProfitAllocationItems(): array

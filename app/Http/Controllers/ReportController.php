@@ -562,6 +562,25 @@ class ReportController extends Controller
         ]);
     }
 
+    public function incomeDetail(Request $request, string $type)
+    {
+        $period = $request->input('period', 'this_month');
+        [$start, $end] = $this->reportService->resolveDateRange($period, $request->input('start_date'), $request->input('end_date'));
+
+        $detail = $this->reportService->getIncomeDetail($start, $end, $type);
+
+        return view('reports.income_detail', [
+            'type' => $type,
+            'salesRows' => $detail['sales_rows'],
+            'realPaymentRows' => $detail['real_payment_rows'],
+            'creditRows' => $detail['credit_rows'],
+            'summary' => $detail['summary'],
+            'period' => $period,
+            'start' => $start,
+            'end' => $end,
+        ]);
+    }
+
     public function exportIncomePdf(Request $request)
     {
         $period = $request->input('period', 'this_month');
@@ -905,7 +924,7 @@ class ReportController extends Controller
     }
 
     /**
-     * 6. Export Excel (.xlsx) - Laporan Pendapatan Harian
+     * 6. Export Excel (.xlsx) - Laporan Pendapatan Harian (2 Sheet: Laporan Pendapatan + Rincian Pelunasan Piutang)
      */
     public function exportIncomeExcel(Request $request)
     {
@@ -923,6 +942,7 @@ class ReportController extends Controller
                 (int) $r->total_transactions,
                 (float) $r->penjualan,
                 (float) $r->pembayaran_real_kios,
+                (float) $r->debt_repayment,
                 (float) $r->cash,
                 (float) $r->tf,
                 (float) $r->qris,
@@ -932,17 +952,51 @@ class ReportController extends Controller
             ];
         }
 
+        $repaymentRows = [];
+        $repaymentNo = 1;
+        foreach (($data['repayments_by_date'] ?? []) as $dateKey => $pmtList) {
+            foreach ($pmtList as $pmt) {
+                $allocText = $pmt->allocations
+                    ->map(fn ($a) => ($a->sale?->invoice_number ?? '#' . $a->sale_id) . ' (Rp' . number_format((float) $a->amount, 0, ',', '.') . ')')
+                    ->implode('; ');
+
+                $repaymentRows[] = [
+                    $repaymentNo++,
+                    $pmt->payment_date ? $pmt->payment_date->format('d/m/Y') : Carbon::parse($dateKey)->format('d/m/Y'),
+                    $pmt->payment_date ? $pmt->payment_date->format('H:i') : '-',
+                    $pmt->payment_number,
+                    $pmt->customer?->name ?? '-',
+                    strtoupper((string) ($pmt->payment_method ?? 'cash')),
+                    $allocText !== '' ? $allocText : '-',
+                    $pmt->user?->name ?? 'Admin',
+                    (float) $pmt->total_paid,
+                    $pmt->notes ?? '-',
+                ];
+            }
+        }
+
         $s = $data['summary'];
 
-        return $this->excelExport->download("Laporan-Pendapatan-{$start->format('Ymd')}-{$end->format('Ymd')}.xlsx", [[
-            'name' => 'Laporan Pendapatan',
-            'title' => strtoupper($settings['store_name']) . ' - LAPORAN PENDAPATAN HARIAN',
-            'subtitle' => "Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')} | Dicetak: " . now()->format('d/m/Y H:i'),
-            'headers' => ['No', 'Tanggal', 'Transaksi', 'Penjualan', 'Pembayaran Real Kios', 'Cash', 'TF', 'QRIS', 'Credit / Piutang', 'Modal (HPP)', 'Laba Kotor'],
-            'column_types' => ['int', 'center', 'int', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency'],
-            'rows' => $rows,
-            'totals' => ['', 'TOTAL', (int) $s['total_transactions'], (float) $s['total_penjualan'], (float) $s['total_pembayaran_real_kios'], (float) $s['total_cash'], (float) $s['total_tf'], (float) $s['total_qris'], (float) $s['total_credit'], (float) $s['total_modal'], (float) $s['total_laba_kotor']],
-        ]]);
+        return $this->excelExport->download("Laporan-Pendapatan-{$start->format('Ymd')}-{$end->format('Ymd')}.xlsx", [
+            [
+                'name' => 'Laporan Pendapatan',
+                'title' => strtoupper($settings['store_name']) . ' - LAPORAN PENDAPATAN HARIAN',
+                'subtitle' => "Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')} | Dicetak: " . now()->format('d/m/Y H:i'),
+                'headers' => ['No', 'Tanggal', 'Transaksi', 'Penjualan', 'Pembayaran Real Kios', 'Pelunasan Piutang', 'Cash', 'TF', 'QRIS', 'Credit / Piutang', 'Modal (HPP)', 'Laba Kotor'],
+                'column_types' => ['int', 'center', 'int', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency'],
+                'rows' => $rows,
+                'totals' => ['', 'TOTAL', (int) $s['total_transactions'], (float) $s['total_penjualan'], (float) $s['total_pembayaran_real_kios'], (float) $s['total_debt_repayment'], (float) $s['total_cash'], (float) $s['total_tf'], (float) $s['total_qris'], (float) $s['total_credit'], (float) $s['total_modal'], (float) $s['total_laba_kotor']],
+            ],
+            [
+                'name' => 'Rincian Pelunasan',
+                'title' => strtoupper($settings['store_name']) . ' - RINCIAN PELUNASAN PIUTANG PELANGGAN',
+                'subtitle' => "Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')} | Dicetak: " . now()->format('d/m/Y H:i'),
+                'headers' => ['No', 'Tanggal', 'Jam', 'No. Kwitansi', 'Pelanggan', 'Metode', 'Nota yang Dilunasi', 'Petugas', 'Nominal Pelunasan', 'Catatan'],
+                'column_types' => ['int', 'center', 'center', 'text', 'text', 'center', 'text', 'text', 'currency', 'text'],
+                'rows' => $repaymentRows,
+                'totals' => ['', 'TOTAL PELUNASAN', '', '', '', '', '', '', (float) $s['total_debt_repayment'], ''],
+            ],
+        ]);
     }
 
     /**

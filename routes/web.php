@@ -223,6 +223,9 @@ Route::middleware('auth')->group(function () {
             Route::get('/finance-cash-bank/pdf', [ReportController::class, 'exportFinanceCashBankPdf'])->name('finance-cash-bank.pdf');
             Route::get('/finance-cash-bank/excel', [ReportController::class, 'exportFinanceCashBankExcel'])->name('finance-cash-bank.excel');
             Route::get('/income', [ReportController::class, 'income'])->name('income');
+            Route::get('/income/detail/{type}', [ReportController::class, 'incomeDetail'])
+                ->whereIn('type', ['sales', 'real-payment', 'credit'])
+                ->name('income.detail');
             Route::get('/income/pdf', [ReportController::class, 'exportIncomePdf'])->name('income.pdf');
             Route::get('/income/excel', [ReportController::class, 'exportIncomeExcel'])->name('income.excel');
             Route::get('/profit-allocation', [ReportController::class, 'profitAllocation'])->name('profit-allocation');

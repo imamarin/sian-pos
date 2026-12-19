@@ -76,32 +76,60 @@
     </div>
 
     <!-- Summary KPI Cards (Hanya di Layar Web) -->
+    @php
+        $detailPeriodParams = [
+            'period' => $period,
+            'start_date' => $start->format('Y-m-d'),
+            'end_date' => $end->format('Y-m-d'),
+        ];
+    @endphp
     <div class="row g-3 mb-4 d-print-none">
         <div class="col-6 col-lg-3">
-            <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-primary">
-                <small class="text-muted d-block">Total Penjualan (Omset)</small>
-                <h4 class="fw-bold text-primary mb-0">Rp{{ number_format($summary['total_penjualan'], 0, ',', '.') }}</h4>
-                <small class="text-muted" style="font-size: 0.75rem;">{{ number_format($summary['total_transactions'], 0, ',', '.') }} nota dalam {{ $summary['total_days'] }} hari aktif</small>
-            </div>
+            <a href="{{ route('reports.income.detail', array_merge(['type' => 'sales'], $detailPeriodParams)) }}"
+               class="text-decoration-none d-block h-100 income-kpi-card-link"
+               title="Klik untuk melihat daftar detail transaksi penjualan periode ini">
+                <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-primary">
+                    <div class="d-flex justify-content-between align-items-start gap-1">
+                        <small class="text-muted d-block">Total Penjualan (Omset)</small>
+                        <i class="bi bi-box-arrow-up-right text-primary small"></i>
+                    </div>
+                    <h4 class="fw-bold text-primary mb-0">Rp{{ number_format($summary['total_penjualan'], 0, ',', '.') }}</h4>
+                    <small class="text-muted" style="font-size: 0.75rem;">{{ number_format($summary['total_transactions'], 0, ',', '.') }} nota dalam {{ $summary['total_days'] }} hari aktif</small>
+                </div>
+            </a>
         </div>
         <div class="col-6 col-lg-3">
-            <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-success">
-                <small class="text-muted d-block">Pembayaran Real Kios</small>
-                <h4 class="fw-bold text-success mb-0">Rp{{ number_format($summary['total_pembayaran_real_kios'], 0, ',', '.') }}</h4>
-                <small class="text-muted" style="font-size: 0.75rem;">
-                    Cash + TF + QRIS diterima
-                    @if($summary['total_debt_repayment'] > 0)
-                        (termasuk pelunasan Rp{{ number_format($summary['total_debt_repayment'], 0, ',', '.') }})
-                    @endif
-                </small>
-            </div>
+            <a href="{{ route('reports.income.detail', array_merge(['type' => 'real-payment'], $detailPeriodParams)) }}"
+               class="text-decoration-none d-block h-100 income-kpi-card-link"
+               title="Klik untuk melihat daftar detail pembayaran real kios (Cash, TF, QRIS &amp; Pelunasan)">
+                <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-success">
+                    <div class="d-flex justify-content-between align-items-start gap-1">
+                        <small class="text-muted d-block">Pembayaran Real Kios</small>
+                        <i class="bi bi-box-arrow-up-right text-success small"></i>
+                    </div>
+                    <h4 class="fw-bold text-success mb-0">Rp{{ number_format($summary['total_pembayaran_real_kios'], 0, ',', '.') }}</h4>
+                    <small class="text-muted" style="font-size: 0.75rem;">
+                        Cash + TF + QRIS diterima
+                        @if($summary['total_debt_repayment'] > 0)
+                            (termasuk pelunasan Rp{{ number_format($summary['total_debt_repayment'], 0, ',', '.') }})
+                        @endif
+                    </small>
+                </div>
+            </a>
         </div>
         <div class="col-6 col-lg-3">
-            <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-danger">
-                <small class="text-muted d-block">Total Credit (Piutang Baru)</small>
-                <h4 class="fw-bold text-danger mb-0">Rp{{ number_format($summary['total_credit'], 0, ',', '.') }}</h4>
-                <small class="text-muted" style="font-size: 0.75rem;">Akumulasi piutang transaksi periode ini</small>
-            </div>
+            <a href="{{ route('reports.income.detail', array_merge(['type' => 'credit'], $detailPeriodParams)) }}"
+               class="text-decoration-none d-block h-100 income-kpi-card-link"
+               title="Klik untuk melihat daftar detail transaksi credit / piutang baru periode ini">
+                <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-danger">
+                    <div class="d-flex justify-content-between align-items-start gap-1">
+                        <small class="text-muted d-block">Total Credit (Piutang Baru)</small>
+                        <i class="bi bi-box-arrow-up-right text-danger small"></i>
+                    </div>
+                    <h4 class="fw-bold text-danger mb-0">Rp{{ number_format($summary['total_credit'], 0, ',', '.') }}</h4>
+                    <small class="text-muted" style="font-size: 0.75rem;">Akumulasi piutang transaksi periode ini</small>
+                </div>
+            </a>
         </div>
         <div class="col-6 col-lg-3">
             <div class="card card-custom p-3 bg-white h-100 border-start border-4 border-info">
@@ -111,6 +139,15 @@
             </div>
         </div>
     </div>
+    <style>
+        .income-kpi-card-link .card {
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .income-kpi-card-link:hover .card {
+            transform: translateY(-2px);
+            box-shadow: 0 0.5rem 1rem rgba(15, 23, 42, 0.08) !important;
+        }
+    </style>
 
     <!-- Tabel Utama PENDAPATAN (Sesuai Format Spreadsheet) -->
     <div class="card card-custom overflow-hidden">

@@ -1500,7 +1500,7 @@ class DebtSystemTest extends TestCase
             'reports.sales-by-turnover.excel' => 1,
             'reports.sales-by-customer.excel' => 1,
             'reports.sales-by-cashier.excel' => 1,
-            'reports.income.excel' => 1,
+            'reports.income.excel' => 2,
             'reports.finance-cash-bank.excel' => 2,
             'reports.profit-loss.excel' => 2,
             'reports.stock.excel' => 1,
@@ -2817,6 +2817,119 @@ class DebtSystemTest extends TestCase
             ->assertSee($pmt2->payment_number)
             ->assertSee('Cicilan tunai hari kedua')
             ->assertSee('Cicilan transfer hari kedua');
+    }
+
+    public function test_income_report_kpi_cards_link_to_matching_detail_pages(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $customer = Customer::firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 100000, 'cost_price' => 60000]);
+
+        // 1. Cash sale Rp 100.000
+        $cashRes = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 100000,
+                'subtotal' => 100000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+        $cashInvoice = $cashRes->json('invoice_number');
+
+        // 2. Debt sale Rp 200.000 with DP Rp 50.000 via QRIS (Credit = Rp 150.000)
+        $debtRes = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 100000,
+                'subtotal' => 200000,
+                'discount' => 0,
+            ]],
+            'customer_id' => $customer->id,
+            'tax_percentage' => 0,
+            'paid_amount' => 50000,
+            'payment_method' => 'debt',
+            'dp_payment_method' => 'qris',
+        ])->assertStatus(200);
+        $debtInvoice = $debtRes->json('invoice_number');
+
+        // 3. Subsequent repayment Rp 40.000 via Transfer
+        $this->actingAs($admin)->post(route('receivables.pay', $customer->id), [
+            'amount' => '40000',
+            'payment_method' => 'transfer',
+            'notes' => 'Pelunasan parsial hari ini',
+        ])->assertRedirect(route('receivables.show', $customer->id));
+        $repayment = \App\Models\ReceivablePayment::latest('id')->firstOrFail();
+
+        $params = [
+            'period' => 'today',
+            'start_date' => now()->format('Y-m-d'),
+            'end_date' => now()->format('Y-m-d'),
+        ];
+
+        // Main income page renders clickable links for all 3 KPI cards
+        $this->actingAs($admin)->get(route('reports.income', $params))
+            ->assertStatus(200)
+            ->assertSee(route('reports.income.detail', array_merge(['type' => 'sales'], $params)))
+            ->assertSee(route('reports.income.detail', array_merge(['type' => 'real-payment'], $params)))
+            ->assertSee(route('reports.income.detail', array_merge(['type' => 'credit'], $params)));
+
+        // Totals from getIncomeDetail must match getIncomeReport exactly
+        $reportService = app(\App\Services\ReportService::class);
+        $incomeReport = $reportService->getIncomeReport(now()->startOfDay(), now()->endOfDay());
+        $detail = $reportService->getIncomeDetail(now()->startOfDay(), now()->endOfDay(), 'sales');
+
+        $this->assertEquals($incomeReport['summary']['total_penjualan'], $detail['summary']['total_penjualan']);
+        $this->assertEquals($incomeReport['summary']['total_pembayaran_real_kios'], $detail['summary']['total_pembayaran_real_kios']);
+        $this->assertEquals($incomeReport['summary']['total_credit'], $detail['summary']['total_credit']);
+
+        // 1) Detail Total Penjualan
+        $this->actingAs($admin)->get(route('reports.income.detail', array_merge(['type' => 'sales'], $params)))
+            ->assertStatus(200)
+            ->assertSee('Detail Total Penjualan (Omset)')
+            ->assertSee($cashInvoice)
+            ->assertSee($debtInvoice)
+            ->assertSee('Rp300.000');
+
+        // 2) Detail Pembayaran Real Kios (100k cash + 50k DP QRIS + 40k TF repayment = 190k)
+        $this->actingAs($admin)->get(route('reports.income.detail', array_merge(['type' => 'real-payment'], $params)))
+            ->assertStatus(200)
+            ->assertSee('Detail Pembayaran Real Kios')
+            ->assertSee($cashInvoice)
+            ->assertSee($debtInvoice)
+            ->assertSee($repayment->payment_number)
+            ->assertSee('Pelunasan Piutang')
+            ->assertSee('Rp190.000');
+
+        // 3) Detail Total Credit (Piutang Baru = 150k, remaining now = 110k)
+        $this->actingAs($admin)->get(route('reports.income.detail', array_merge(['type' => 'credit'], $params)))
+            ->assertStatus(200)
+            ->assertSee('Detail Total Credit (Piutang Baru)')
+            ->assertSee($debtInvoice)
+            ->assertDontSee($cashInvoice)
+            ->assertSee('Rp150.000')
+            ->assertSee('Rp110.000');
+
+        // 4) Excel export has separate "Pelunasan Piutang" column on Sheet 1 & repayment detail on Sheet 2
+        $excelResponse = $this->actingAs($admin)->get(route('reports.income.excel', $params));
+        $excelResponse->assertStatus(200);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($excelResponse->getFile()->getPathname()) === true);
+        $sheet1Xml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $sheet2Xml = (string) $zip->getFromName('xl/worksheets/sheet2.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Pembayaran Real Kios', $sheet1Xml);
+        $this->assertStringContainsString('Pelunasan Piutang', $sheet1Xml);
+        $this->assertStringContainsString('190000', $sheet1Xml);
+        $this->assertStringContainsString('40000', $sheet1Xml);
+        $this->assertStringContainsString($repayment->payment_number, $sheet2Xml);
+        $this->assertStringContainsString('Pelunasan parsial hari ini', $sheet2Xml);
     }
 }
 
