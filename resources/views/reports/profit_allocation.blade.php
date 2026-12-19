@@ -58,6 +58,9 @@
             <p class="text-muted small mb-0">Pembagian persentase pos alokasi dari Laba Kotor Murni beserta pencatatan realisasi Kredit</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('profit-wallets.index') }}" class="btn btn-success btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
+                <i class="bi bi-wallet2"></i> Buka Dompet Alokasi
+            </a>
             <a href="{{ route('settings.index') }}#profit-allocation-settings" class="btn btn-outline-primary btn-sm rounded-pill px-3 shadow-sm d-flex align-items-center gap-1">
                 <i class="bi bi-sliders"></i> Atur % Alokasi
             </a>

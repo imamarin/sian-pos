@@ -2977,6 +2977,128 @@ class DebtSystemTest extends TestCase
             $this->assertNull($bv->member_level);
         }
     }
+
+    public function test_profit_allocation_wallet_live_balance_blocking_isolation_and_owner_superadmin_permissions(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $superAdmin = User::where('username', 'admin')->firstOrFail();
+        $owner = User::where('username', 'owner')->firstOrFail();
+
+        // Create a non-owner Admin user with reports.finance permission
+        $adminRole = \App\Models\Role::where('slug', 'admin')->firstOrFail();
+        $regularAdmin = User::create([
+            'name' => 'Admin Biasa',
+            'username' => 'admin_wallet_test',
+            'email' => 'admin_wallet_test@example.com',
+            'password' => bcrypt('password'),
+            'role_id' => $adminRole->id,
+            'status' => true,
+        ]);
+
+        // Generate Rp 1.000.000 gross profit (Selling 1.500.000 - COGS 500.000)
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 20, 'selling_price' => 150000, 'cost_price' => 50000]);
+
+        $this->actingAs($superAdmin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 10,
+                'selling_price' => 150000,
+                'subtotal' => 1500000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 1500000,
+            'payment_method' => 'transfer',
+        ])->assertStatus(200);
+
+        $walletService = app(\App\Services\ProfitWalletService::class);
+        $initial = $walletService->getWalletsSummary();
+        $this->assertEquals(1000000.0, $initial['summary']['gross_profit']);
+        $sdmWallet = $initial['wallets']->firstWhere('key', 'sdm'); // 30% = Rp 300.000
+        $this->assertEquals(300000.0, (float) $sdmWallet->allocated);
+        $this->assertEquals(300000.0, (float) $sdmWallet->balance);
+
+        // 1. Regular admin can view (read-only), but CANNOT create expense (403)
+        $this->actingAs($regularAdmin)->get(route('profit-wallets.index'))
+            ->assertStatus(200)
+            ->assertSee('Dompet Alokasi Laba Kotor')
+            ->assertSee('Lihat Saja')
+            ->assertDontSee('id="walletExpenseModal"', false);
+
+        $this->actingAs($regularAdmin)->post(route('profit-wallets.expenses.store'), [
+            'allocation_key' => 'sdm',
+            'amount' => '50000',
+            'payment_method' => 'transfer',
+            'description' => 'Harus ditolak 403',
+        ])->assertStatus(403);
+
+        // 2. Owner attempting to spend MORE than SDM balance (350k > 300k) is BLOCKED
+        $this->actingAs($owner)->from(route('profit-wallets.index'))
+            ->post(route('profit-wallets.expenses.store'), [
+                'allocation_key' => 'sdm',
+                'amount' => '350.000',
+                'payment_method' => 'transfer',
+                'description' => 'Melebihi saldo SDM',
+            ])->assertRedirect(route('profit-wallets.index'))
+              ->assertSessionHas('error');
+
+        $this->assertEquals(0, \App\Models\ProfitAllocationExpense::count());
+
+        // 3. Owner records valid Rp 120.000 expense from SDM with proof image
+        $proofFile = \Illuminate\Http\UploadedFile::fake()->image('slip-gaji.png', 300, 300);
+        $cashTxCountBefore = \App\Models\CashTransaction::count();
+
+        $this->actingAs($owner)->post(route('profit-wallets.expenses.store'), [
+            'allocation_key' => 'sdm',
+            'amount' => '120.000',
+            'payment_method' => 'transfer',
+            'description' => 'Bonus tim bulan ini',
+            'proof' => $proofFile,
+        ])->assertRedirect(route('profit-wallets.index'))
+          ->assertSessionHasNoErrors();
+
+        $expense = \App\Models\ProfitAllocationExpense::latest('id')->firstOrFail();
+        $this->assertEquals(120000.0, (float) $expense->amount);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($expense->proof_path);
+
+        // Verify proof endpoint works
+        $this->actingAs($owner)->get(route('profit-wallets.expenses.proof', $expense->id))
+            ->assertStatus(200);
+
+        // 4. Isolation check: Profit & Loss gross_profit and CashTransaction count MUST remain unchanged
+        $plAfter = app(\App\Services\ReportService::class)->getProfitLossReport(now()->startOfDay(), now()->endOfDay());
+        $this->assertEquals(1000000.0, (float) $plAfter['gross_profit']);
+        $this->assertEquals($cashTxCountBefore, \App\Models\CashTransaction::count());
+
+        // Wallet balance updated to 300k - 120k = 180k
+        $afterSpend = $walletService->getWalletsSummary();
+        $this->assertEquals(180000.0, (float) $afterSpend['wallets']->firstWhere('key', 'sdm')->balance);
+
+        // 5. Super Admin can edit expense within balance (120k -> 250k <= 300k) and export Excel
+        $this->actingAs($superAdmin)->put(route('profit-wallets.expenses.update', $expense->id), [
+            'allocation_key' => 'sdm',
+            'amount' => '250000',
+            'payment_method' => 'transfer',
+            'description' => 'Bonus tim direvisi',
+        ])->assertRedirect(route('profit-wallets.index'))
+          ->assertSessionHasNoErrors();
+
+        $this->assertEquals(50000.0, (float) $walletService->getWalletsSummary()['wallets']->firstWhere('key', 'sdm')->balance);
+
+        $excelRes = $this->actingAs($owner)->get(route('profit-wallets.excel'));
+        $excelRes->assertStatus(200);
+
+        // 6. Regular admin cannot delete (403); Owner can delete & balance restores to 300k
+        $this->actingAs($regularAdmin)->delete(route('profit-wallets.expenses.destroy', $expense->id))
+            ->assertStatus(403);
+
+        $this->actingAs($owner)->delete(route('profit-wallets.expenses.destroy', $expense->id))
+            ->assertRedirect(route('profit-wallets.index'));
+
+        $this->assertEquals(300000.0, (float) $walletService->getWalletsSummary()['wallets']->firstWhere('key', 'sdm')->balance);
+    }
 }
 
 

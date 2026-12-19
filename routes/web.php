@@ -11,6 +11,7 @@ use App\Http\Controllers\PayableController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProfitWalletController;
 use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\PurchaseReceiptController;
 use App\Http\Controllers\PurchaseReturnController;
@@ -232,6 +233,16 @@ Route::middleware('auth')->group(function () {
             Route::post('/profit-allocation/credits', [ReportController::class, 'saveProfitAllocationCredits'])->name('profit-allocation.save-credits');
             Route::get('/profit-allocation/pdf', [ReportController::class, 'exportProfitAllocationPdf'])->name('profit-allocation.pdf');
         });
+    });
+
+    // Dompet Alokasi Laba Kotor (Lihat: reports.finance; Input/Edit/Hapus: Owner / Super Admin)
+    Route::prefix('profit-wallets')->name('profit-wallets.')->middleware('permission:reports.finance')->group(function () {
+        Route::get('/', [ProfitWalletController::class, 'index'])->name('index');
+        Route::get('/excel', [ProfitWalletController::class, 'exportExcel'])->name('excel');
+        Route::post('/expenses', [ProfitWalletController::class, 'store'])->name('expenses.store');
+        Route::put('/expenses/{expense}', [ProfitWalletController::class, 'update'])->name('expenses.update');
+        Route::delete('/expenses/{expense}', [ProfitWalletController::class, 'destroy'])->name('expenses.destroy');
+        Route::get('/expenses/{expense}/proof', [ProfitWalletController::class, 'showProof'])->name('expenses.proof');
     });
 
     // Pengaturan Toko, Cabang & Manajemen Pengguna / Role

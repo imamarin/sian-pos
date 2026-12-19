@@ -697,6 +697,9 @@
             <a href="{{ route('reports.profit-loss') }}" class="nav-link-custom {{ request()->routeIs('reports.profit-loss*') ? 'active' : '' }}">
                 <i class="bi bi-cash-coin"></i> Laporan Laba Rugi
             </a>
+            <a href="{{ route('profit-wallets.index') }}" class="nav-link-custom {{ request()->routeIs('profit-wallets.*') ? 'active' : '' }}">
+                <i class="bi bi-wallet2"></i> Dompet Alokasi Laba
+            </a>
             @endif
             @endif
 
