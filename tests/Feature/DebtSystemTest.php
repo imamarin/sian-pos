@@ -2033,14 +2033,64 @@ class DebtSystemTest extends TestCase
         $this->assertEquals(1, (int) $voucher->fresh()->used_count);
         $this->assertDatabaseHas('voucher_usages', ['voucher_id' => $voucher->id, 'sale_id' => $sale->id]);
 
-        // 4. Receipt & Sale Show display voucher deduction; P&L nets out voucher discount
+        // 4. Receipt & Sale Show display voucher deduction; P&L does NOT deduct voucher and reports it separately
         $this->actingAs($admin)->get(route('sales.receipt', $sale->id))
             ->assertStatus(200)
             ->assertSee('Voucher (KOPI20)')
             ->assertSee('-12.000');
 
+        // Sale subtotal=80.000, manual discount=5.000, voucher=12.000, grand_total=63.000
+        // Opsi 1: P&L total_revenue excludes voucher -> 80.000 - 5.000 = 75.000 (not 63.000)
+        $this->assertEquals(75000.0, (float) $sale->product_net_sales);
+
         $pl = app(\App\Services\ReportService::class)->getProfitLossReport(now()->startOfDay(), now()->endOfDay());
-        $this->assertEquals(63000.0, (float) $pl['total_revenue']);
+        $this->assertEquals(75000.0, (float) $pl['total_revenue']);
+        $this->assertEquals(5000.0, (float) $pl['total_discounts']);
+        $this->assertEquals(12000.0, (float) $pl['voucher_discount']);
+        $this->assertEquals(1, (int) $pl['voucher_usage_count']);
+
+        // Other reports exclude voucher from discount/product sales while keeping actual billing/cash separate
+        $salesReport = app(\App\Services\ReportService::class)->getSalesReport(now()->startOfDay(), now()->endOfDay());
+        $this->assertEquals(5000.0, (float) $salesReport['summary']['total_discount']);
+        $this->assertEquals(12000.0, (float) $salesReport['summary']['total_voucher_discount']);
+        $this->assertEquals(75000.0, (float) $salesReport['summary']['total_product_sales']);
+        $this->assertEquals(63000.0, (float) $salesReport['summary']['total_grand_total']);
+
+        $incomeReport = app(\App\Services\ReportService::class)->getIncomeReport(now()->startOfDay(), now()->endOfDay());
+        $this->assertEquals(75000.0, (float) $incomeReport['summary']['total_penjualan']);
+        $this->assertEquals(63000.0, (float) $incomeReport['summary']['total_pembayaran_real_kios']);
+        $this->assertEquals(12000.0, (float) $incomeReport['summary']['total_voucher_discount']);
+
+        // Profit & Loss Web, PDF, Excel show VOUCHER TERPAKAI separately below LABA KOTOR
+        $this->actingAs($admin)->get(route('reports.profit-loss', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertSeeInOrder(['LABA KOTOR (GROSS PROFIT)', 'VOUCHER TERPAKAI', '1 Voucher', 'Rp 12.000']);
+
+        $this->actingAs($admin)->get(route('reports.profit-loss.pdf', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        $plExcelRes = $this->actingAs($admin)->get(route('reports.profit-loss.excel', ['period' => 'today']));
+        $plExcelRes->assertStatus(200);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($plExcelRes->getFile()->getPathname()) === true);
+        $sheet1Xml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertStringContainsString('Voucher Terpakai', $sheet1Xml);
+        $this->assertStringContainsString('12000', $sheet1Xml);
+
+        // Voucher usages tab filters by date range from the clickable link
+        $this->actingAs($admin)->get(route('vouchers.index', [
+            'tab' => 'usages',
+            'start_date' => now()->format('Y-m-d'),
+            'end_date' => now()->format('Y-m-d'),
+        ]))
+            ->assertStatus(200)
+            ->assertSee('KOPI20')
+            ->assertSee('Periode:');
+
+        // Marketing wallet is NOT auto-deducted by voucher usage
+        $this->assertEquals(0, \App\Models\ProfitAllocationExpense::count());
     }
 
     public function test_voucher_free_item_suggestion_redeem_and_single_use_lock(): void

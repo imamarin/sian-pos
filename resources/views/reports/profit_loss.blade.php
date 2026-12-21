@@ -280,6 +280,31 @@
                             {{ ($profitLoss['cash_overage'] ?? 0) > 0 ? '+ ' : '' }}Rp {{ number_format($profitLoss['cash_overage'] ?? 0, 0, ',', '.') }}
                         </td>
                     </tr>
+
+                    <!-- Informasi Nominal Voucher Terpakai (Terpisah, tidak mengubah Laba Kotor) -->
+                    <tr class="table-light">
+                        <td class="text-dark">
+                            <i class="bi bi-ticket-perforated text-info me-1 d-print-none"></i>
+                            <strong>VOUCHER TERPAKAI</strong>
+                            <span class="text-muted small">(Informasi terpisah, tidak mengubah Laba Kotor)</span>
+                            @if(($profitLoss['voucher_usage_count'] ?? 0) > 0)
+                                @if(auth()->user()->hasPermission('vouchers.manage'))
+                                    <a href="{{ route('vouchers.index', ['tab' => 'usages', 'start_date' => $start->format('Y-m-d'), 'end_date' => $end->format('Y-m-d')]) }}"
+                                       class="badge bg-info-subtle text-info-emphasis border border-info-subtle text-decoration-none ms-1 d-print-none"
+                                       title="Lihat riwayat penukaran voucher pada periode ini">
+                                        {{ $profitLoss['voucher_usage_count'] }} Voucher <i class="bi bi-box-arrow-up-right ms-1"></i>
+                                    </a>
+                                @else
+                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1 d-print-none">
+                                        {{ $profitLoss['voucher_usage_count'] }} Voucher
+                                    </span>
+                                @endif
+                            @endif
+                        </td>
+                        <td class="text-end fw-bold {{ ($profitLoss['voucher_discount'] ?? 0) > 0 ? 'text-info-emphasis' : 'text-muted' }}">
+                            Rp {{ number_format($profitLoss['voucher_discount'] ?? 0, 0, ',', '.') }}
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>

@@ -247,6 +247,19 @@
                     {{ ($profitLoss['cash_overage'] ?? 0) > 0 ? '+ ' : '' }}Rp {{ number_format($profitLoss['cash_overage'] ?? 0, 0, ',', '.') }}
                 </td>
             </tr>
+
+            <!-- VOUCHER TERPAKAI -->
+            <tr style="background-color: #f8fafc;">
+                <td style="font-weight: bold;">
+                    VOUCHER TERPAKAI
+                    <span style="font-weight: normal; color: #555; font-size: 8.5px;">
+                        ({{ (int) ($profitLoss['voucher_usage_count'] ?? 0) }} voucher &bull; Informasi terpisah, tidak mengubah Laba Kotor)
+                    </span>
+                </td>
+                <td class="text-right fw-bold" style="{{ ($profitLoss['voucher_discount'] ?? 0) > 0 ? 'color: #0369a1;' : 'color: #666;' }}">
+                    Rp {{ number_format($profitLoss['voucher_discount'] ?? 0, 0, ',', '.') }}
+                </td>
+            </tr>
         </tbody>
     </table>
 

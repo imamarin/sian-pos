@@ -286,8 +286,18 @@
     @else
         <!-- TAB 2: Riwayat Penukaran Voucher -->
         <div class="card card-custom">
-            <div class="card-header bg-white border-bottom py-3">
+            <div class="card-header bg-white border-bottom py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-1"></i> Riwayat Penukaran Voucher di Kasir</h6>
+                @if(request('start_date') && request('end_date'))
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
+                            Periode: {{ \Carbon\Carbon::parse(request('start_date'))->format('d/m/Y') }} s/d {{ \Carbon\Carbon::parse(request('end_date'))->format('d/m/Y') }}
+                        </span>
+                        <a href="{{ route('vouchers.index', ['tab' => 'usages']) }}" class="btn btn-light border btn-sm py-0 px-2" title="Reset Filter Tanggal">
+                            <i class="bi bi-x-lg"></i>
+                        </a>
+                    </div>
+                @endif
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0 small">

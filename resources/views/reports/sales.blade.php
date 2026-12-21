@@ -101,7 +101,10 @@
                 <small class="text-muted d-block">Potongan Diskon & Retur</small>
                 <h4 class="fw-bold text-danger mb-0">-Rp {{ number_format($summary['total_discount'] + ($summary['total_returns'] ?? 0), 0, ',', '.') }}</h4>
                 @if(($summary['total_returns'] ?? 0) > 0)
-                    <small class="text-danger" style="font-size: 0.72rem;">Retur: -Rp {{ number_format($summary['total_returns'], 0, ',', '.') }}</small>
+                    <small class="text-danger d-block" style="font-size: 0.72rem;">Retur: -Rp {{ number_format($summary['total_returns'], 0, ',', '.') }}</small>
+                @endif
+                @if(($summary['total_voucher_discount'] ?? 0) > 0)
+                    <small class="text-info-emphasis d-block" style="font-size: 0.72rem;">Info Voucher (terpisah): Rp {{ number_format($summary['total_voucher_discount'], 0, ',', '.') }}</small>
                 @endif
             </div>
         </div>

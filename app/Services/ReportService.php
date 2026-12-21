@@ -81,7 +81,9 @@ class ReportService
         $sales = $query->latest('transaction_date')->get();
 
         $totalSubtotal = (float) $sales->sum('subtotal');
-        $totalDiscount = (float) $sales->sum('discount_amount') + (float) $sales->sum('voucher_discount');
+        $totalDiscount = (float) $sales->sum('discount_amount');
+        $totalVoucherDiscount = (float) $sales->sum('voucher_discount');
+        $totalVoucherCount = (int) $sales->filter(fn (Sale $s) => (float) $s->voucher_discount > 0)->count();
         $totalTax = (float) $sales->sum('tax_amount');
         $totalShipping = (float) $sales->sum('shipping_cost');
         $grossGrandTotal = (float) $sales->sum('grand_total');
@@ -95,6 +97,8 @@ class ReportService
             'summary' => [
                 'total_subtotal' => $totalSubtotal,
                 'total_discount' => $totalDiscount,
+                'total_voucher_discount' => $totalVoucherDiscount,
+                'total_voucher_count' => $totalVoucherCount,
                 'total_returns' => $totalReturns,
                 'total_tax' => $totalTax,
                 'total_shipping' => $totalShipping,
@@ -118,7 +122,10 @@ class ReportService
         $sales = $salesQuery->get();
 
         $totalSubtotal = (float) $sales->sum('subtotal');
-        $totalDiscounts = (float) $sales->sum('discount_amount') + (float) $sales->sum('voucher_discount');
+        // Voucher tidak mengurangi Laba Rugi (dicatat terpisah sebagai informasi)
+        $totalDiscounts = (float) $sales->sum('discount_amount');
+        $voucherDiscount = (float) $sales->sum('voucher_discount');
+        $voucherUsageCount = (int) $sales->filter(fn (Sale $s) => (float) $s->voucher_discount > 0)->count();
         $totalShippingCost = (float) $sales->sum('shipping_cost');
         $totalGrandTotal = (float) $sales->sum('grand_total');
 
@@ -207,6 +214,8 @@ class ReportService
             'net_profit' => $netProfit,
             'cash_overage' => $cashOverage,
             'cash_overage_shifts_count' => $cashOverageShiftsCount,
+            'voucher_discount' => $voucherDiscount,
+            'voucher_usage_count' => $voucherUsageCount,
         ];
     }
 
@@ -453,7 +462,8 @@ class ReportService
                 DB::raw('DATE(transaction_date) as date'),
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
-                DB::raw('SUM(discount_amount + voucher_discount) as total_discount'),
+                DB::raw('SUM(discount_amount) as total_discount'),
+                DB::raw('SUM(voucher_discount) as total_voucher_discount'),
                 DB::raw('SUM(tax_amount) as total_tax'),
                 DB::raw('SUM(shipping_cost) as total_shipping'),
                 DB::raw('SUM(grand_total) as total_grand_total')
@@ -489,6 +499,7 @@ class ReportService
         $totalTransactions = (int) $salesByDate->sum('total_transactions');
         $totalSubtotal = (float) $salesByDate->sum('total_subtotal');
         $totalDiscount = (float) $salesByDate->sum('total_discount');
+        $totalVoucherDiscount = (float) $salesByDate->sum('total_voucher_discount');
         $totalReturns = (float) $salesByDate->sum('total_returns');
         $totalTax = (float) $salesByDate->sum('total_tax');
         $totalShipping = (float) $salesByDate->sum('total_shipping');
@@ -504,6 +515,7 @@ class ReportService
                 'total_transactions' => $totalTransactions,
                 'total_subtotal' => $totalSubtotal,
                 'total_discount' => $totalDiscount,
+                'total_voucher_discount' => $totalVoucherDiscount,
                 'total_returns' => $totalReturns,
                 'total_tax' => $totalTax,
                 'total_shipping' => $totalShipping,
@@ -525,7 +537,8 @@ class ReportService
                 'customer_id',
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
-                DB::raw('SUM(discount_amount + voucher_discount) as total_discount'),
+                DB::raw('SUM(discount_amount) as total_discount'),
+                DB::raw('SUM(voucher_discount) as total_voucher_discount'),
                 DB::raw('SUM(grand_total) as total_spent'),
                 DB::raw('MAX(transaction_date) as last_transaction_date')
             )
@@ -787,7 +800,8 @@ class ReportService
                 'user_id',
                 DB::raw('COUNT(id) as total_transactions'),
                 DB::raw('SUM(subtotal) as total_subtotal'),
-                DB::raw('SUM(discount_amount + voucher_discount) as total_discount'),
+                DB::raw('SUM(discount_amount) as total_discount'),
+                DB::raw('SUM(voucher_discount) as total_voucher_discount'),
                 DB::raw('SUM(tax_amount) as total_tax'),
                 DB::raw('SUM(grand_total) as total_grand_total')
             )
@@ -907,6 +921,7 @@ class ReportService
                     'modal' => 0.0,
                     'laba_kotor' => 0.0,
                     'debt_repayment' => 0.0,
+                    'voucher_discount' => 0.0,
                 ];
             }
         };
@@ -939,8 +954,10 @@ class ReportService
             $initDay($dateKey);
 
             $grandTotal = (float) $sale->grand_total;
+            $voucherDiscount = (float) $sale->voucher_discount;
             $shippingCost = (float) $sale->shipping_cost;
-            $productGrossTotal = max(0.0, $grandTotal - $shippingCost);
+            // Voucher tidak mengurangi nilai penjualan & laba kotor (tetap diinformasikan terpisah)
+            $productGrossTotal = max(0.0, $grandTotal + $voucherDiscount - $shippingCost);
 
             $saleModal = 0.0;
             foreach ($sale->details as $detail) {
@@ -965,7 +982,7 @@ class ReportService
                 }
             }
 
-            // Opsi 1: PENJUALAN murni nilai barang bersih (tanpa ongkir)
+            // Opsi 1: PENJUALAN murni nilai barang bersih (tanpa ongkir, tanpa potongan voucher)
             $netProductSales = max(0.0, $productGrossTotal - $returnedRevenue);
             $netGrandTotal = max(0.0, $grandTotal - $returnedRevenue);
             $netSaleModal = max(0.0, $saleModal - $returnedModal);
@@ -973,11 +990,13 @@ class ReportService
             $dailyMap[$dateKey]['total_transactions'] += 1;
             $dailyMap[$dateKey]['penjualan'] += $netProductSales;
             $dailyMap[$dateKey]['modal'] += $netSaleModal;
+            $dailyMap[$dateKey]['voucher_discount'] += $voucherDiscount;
 
             $shippingFromDrawer = (float) ($shippingDrawerMap[$sale->id] ?? 0.0);
-            // Jika ada ongkir tapi tidak diambil dari laci kasir, maka yang masuk ke pembayaran toko hanya senilai produk
+            // Jika ada ongkir tapi tidak diambil dari laci kasir, maka yang masuk ke pembayaran toko hanya senilai produk (tagihan riil)
+            $realProductTarget = max(0.0, ($grandTotal - $shippingCost) - $returnedRevenue);
             $effectiveCustomerTarget = ($shippingCost > 0 && $shippingFromDrawer <= 0)
-                ? $netProductSales
+                ? $realProductTarget
                 : $netGrandTotal;
 
             if ($sale->payment_method === 'debt') {
@@ -1056,6 +1075,7 @@ class ReportService
         $totalModal = (float) $records->sum('modal');
         $totalLabaKotor = (float) $records->sum('laba_kotor');
         $totalDebtRepayment = (float) $records->sum('debt_repayment');
+        $totalVoucherDiscount = (float) $records->sum('voucher_discount');
         $totalTransactions = (int) $records->sum('total_transactions');
 
         return [
@@ -1073,6 +1093,7 @@ class ReportService
                 'total_modal' => $totalModal,
                 'total_laba_kotor' => $totalLabaKotor,
                 'total_debt_repayment' => $totalDebtRepayment,
+                'total_voucher_discount' => $totalVoucherDiscount,
                 'gross_margin_percentage' => $totalPenjualan > 0 ? ($totalLabaKotor / $totalPenjualan) * 100 : 0,
             ],
         ];
@@ -1128,8 +1149,10 @@ class ReportService
 
         foreach ($sales as $sale) {
             $grandTotal = (float) $sale->grand_total;
+            $voucherDiscount = (float) $sale->voucher_discount;
             $shippingCost = (float) $sale->shipping_cost;
-            $productGrossTotal = max(0.0, $grandTotal - $shippingCost);
+            // Voucher tidak mengurangi nilai penjualan & laba kotor (selaras dengan Laba Rugi & Pendapatan Harian)
+            $productGrossTotal = max(0.0, $grandTotal + $voucherDiscount - $shippingCost);
 
             $saleModal = 0.0;
             foreach ($sale->details as $detail) {
@@ -1162,6 +1185,7 @@ class ReportService
                 'sale' => $sale,
                 'transaction_date' => $sale->transaction_date,
                 'product_gross_total' => $productGrossTotal,
+                'voucher_discount' => $voucherDiscount,
                 'returned_revenue' => $returnedRevenue,
                 'net_sales' => $netProductSales,
                 'modal' => $netSaleModal,
@@ -1169,8 +1193,9 @@ class ReportService
             ]);
 
             $shippingFromDrawer = (float) ($shippingDrawerMap[$sale->id] ?? 0.0);
+            $realProductTarget = max(0.0, ($grandTotal - $shippingCost) - $returnedRevenue);
             $effectiveCustomerTarget = ($shippingCost > 0 && $shippingFromDrawer <= 0)
-                ? $netProductSales
+                ? $realProductTarget
                 : $netGrandTotal;
 
             $rowCash = 0.0;
@@ -1466,7 +1491,8 @@ class ReportService
                 ->get();
 
             $subtotal = (float) $sales->sum('subtotal');
-            $discounts = (float) $sales->sum('discount_amount') + (float) $sales->sum('voucher_discount');
+            $discounts = (float) $sales->sum('discount_amount');
+            $voucherDiscount = (float) $sales->sum('voucher_discount');
             $grossGrandTotal = (float) $sales->sum('grand_total');
             $returns = 0.0;
             $grossCogs = 0.0;
@@ -1516,6 +1542,7 @@ class ReportService
                 'transactions' => $txCount,
                 'net_sales' => $netGrandTotal,
                 'product_revenue' => $netProductRevenue,
+                'voucher_discount' => $voucherDiscount,
                 'cogs' => $netCogs,
                 'expenses' => $expenses,
                 'gross_profit' => $grossProfit,

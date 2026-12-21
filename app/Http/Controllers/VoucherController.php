@@ -87,6 +87,16 @@ class VoucherController extends Controller
             ->latest('used_at')
             ->latest('id');
         BranchContext::applyScope($usagesQuery);
+
+        $usageStartDate = $request->input('start_date');
+        $usageEndDate = $request->input('end_date');
+        if ($usageStartDate && $usageEndDate) {
+            $usagesQuery->whereBetween('used_at', [
+                Carbon::parse($usageStartDate)->startOfDay(),
+                Carbon::parse($usageEndDate)->endOfDay(),
+            ]);
+        }
+
         $usages = $usagesQuery->paginate(20, ['*'], 'usage_page')->withQueryString();
 
         // Ringkasan KPI

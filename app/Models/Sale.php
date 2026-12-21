@@ -56,11 +56,11 @@ class Sale extends Model
     }
 
     /**
-     * Get net product sales (excluding shipping cost and after invoice discount).
+     * Get net product sales (excluding shipping cost and after manual invoice discount; voucher is tracked separately).
      */
     public function getProductNetSalesAttribute(): float
     {
-        return max(0, (float) $this->subtotal - (float) $this->discount_amount - (float) $this->voucher_discount);
+        return max(0, (float) $this->subtotal - (float) $this->discount_amount);
     }
 
     public function voucher()

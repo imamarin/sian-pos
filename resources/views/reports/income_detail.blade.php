@@ -193,7 +193,12 @@
                                         @endif
                                     </div>
                                 </td>
-                                <td class="text-end text-nowrap">Rp{{ number_format($item->product_gross_total, 0, ',', '.') }}</td>
+                                <td class="text-end text-nowrap">
+                                    Rp{{ number_format($item->product_gross_total, 0, ',', '.') }}
+                                    @if(($item->voucher_discount ?? 0) > 0)
+                                        <div class="text-info-emphasis" style="font-size: 0.7rem;">Info Voucher: Rp{{ number_format($item->voucher_discount, 0, ',', '.') }}</div>
+                                    @endif
+                                </td>
                                 <td class="text-end text-nowrap text-danger">
                                     {{ $item->returned_revenue > 0 ? '-Rp' . number_format($item->returned_revenue, 0, ',', '.') : '-' }}
                                 </td>

@@ -94,7 +94,10 @@
                         <i class="bi bi-box-arrow-up-right text-primary small"></i>
                     </div>
                     <h4 class="fw-bold text-primary mb-0">Rp{{ number_format($summary['total_penjualan'], 0, ',', '.') }}</h4>
-                    <small class="text-muted" style="font-size: 0.75rem;">{{ number_format($summary['total_transactions'], 0, ',', '.') }} nota dalam {{ $summary['total_days'] }} hari aktif</small>
+                    <small class="text-muted d-block" style="font-size: 0.75rem;">{{ number_format($summary['total_transactions'], 0, ',', '.') }} nota dalam {{ $summary['total_days'] }} hari aktif</small>
+                    @if(($summary['total_voucher_discount'] ?? 0) > 0)
+                        <small class="text-info-emphasis d-block" style="font-size: 0.7rem;">Info Voucher (terpisah): Rp{{ number_format($summary['total_voucher_discount'], 0, ',', '.') }}</small>
+                    @endif
                 </div>
             </a>
         </div>
