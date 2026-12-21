@@ -103,10 +103,68 @@
     @endif
 
     <!-- KPI Metric Cards Grid -->
+    @php
+        $dashUser = auth()->user();
+        $dashPeriodParams = [
+            'period' => $period,
+            'start_date' => $startDate->format('Y-m-d'),
+            'end_date' => $endDate->format('Y-m-d'),
+        ];
+
+        $totalSalesUrl = $dashUser->hasPermission('reports.sales')
+            ? route('reports.sales', $dashPeriodParams)
+            : ($dashUser->hasPermission(['sales.view', 'pos.access'])
+                ? route('sales.index', ['start_date' => $startDate->format('Y-m-d'), 'end_date' => $endDate->format('Y-m-d')])
+                : null);
+
+        $profitLossUrl = $dashUser->hasPermission('reports.finance')
+            ? route('reports.profit-loss', $dashPeriodParams)
+            : null;
+
+        $purchasesUrl = $dashUser->hasPermission('reports.inventory')
+            ? route('reports.purchases', $dashPeriodParams)
+            : ($dashUser->hasPermission('purchases.manage') ? route('purchases.index') : null);
+
+        $inventoryUrl = $dashUser->hasPermission(['stocks.manage', 'reports.inventory'])
+            ? route('stocks.index')
+            : ($dashUser->hasPermission(['products.view', 'products.manage']) ? route('products.index') : null);
+
+        $lowStockUrl = $dashUser->hasPermission(['stocks.manage', 'reports.inventory'])
+            ? route('stocks.index', ['filter' => 'low'])
+            : null;
+
+        $customersUrl = $dashUser->hasPermission('customers.manage')
+            ? route('customers.index')
+            : ($dashUser->hasPermission('reports.sales') ? route('reports.sales-by-customer', $dashPeriodParams) : null);
+
+        $suppliersUrl = $dashUser->hasPermission('purchases.manage')
+            ? route('suppliers.index')
+            : null;
+
+        $expensesUrl = $dashUser->hasPermission('reports.finance')
+            ? route('reports.finance-cash-bank', $dashPeriodParams)
+            : null;
+
+        $cogsUrl = $dashUser->hasPermission('reports.sales')
+            ? route('reports.sales-by-product', $dashPeriodParams)
+            : ($dashUser->hasPermission('reports.finance') ? route('reports.profit-loss', $dashPeriodParams) : null);
+    @endphp
+    <style>
+        .dash-kpi-clickable {
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+            cursor: pointer;
+        }
+        .dash-kpi-clickable:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0.5rem 1rem rgba(15, 23, 42, 0.08) !important;
+            border-color: #cbd5e1 !important;
+        }
+    </style>
+
     <div class="row g-3 mb-4">
         <!-- 1. Total Penjualan -->
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card-stat">
+            <div class="card-stat position-relative {{ $totalSalesUrl ? 'dash-kpi-clickable' : '' }}">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="text-muted small fw-semibold text-uppercase">Total Penjualan</span>
                     <div class="stat-icon bg-success-subtle text-success">
@@ -114,16 +172,21 @@
                     </div>
                 </div>
                 <h4 class="fw-bold mb-1 text-dark">Rp {{ number_format($totalSalesAmount, 0, ',', '.') }}</h4>
-                <div class="d-flex align-items-center text-muted small">
-                    <span class="badge bg-success-subtle text-success me-1">{{ $totalSalesCount }} Transaksi</span>
-                    <span>selama periode</span>
+                <div class="d-flex align-items-center justify-content-between text-muted small">
+                    <div class="d-flex align-items-center">
+                        <span class="badge bg-success-subtle text-success me-1">{{ $totalSalesCount }} Transaksi</span>
+                        <span>selama periode</span>
+                    </div>
+                    @if($totalSalesUrl)
+                        <a href="{{ $totalSalesUrl }}" class="stretched-link text-success" title="Lihat detail penjualan"><i class="bi bi-arrow-up-right"></i></a>
+                    @endif
                 </div>
             </div>
         </div>
 
         <!-- 2. Keuntungan Bersih -->
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card-stat">
+            <div class="card-stat position-relative {{ $profitLossUrl ? 'dash-kpi-clickable' : '' }}">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="text-muted small fw-semibold text-uppercase">Estimasi Keuntungan</span>
                     <div class="stat-icon bg-primary-subtle text-primary">
@@ -131,15 +194,18 @@
                     </div>
                 </div>
                 <h4 class="fw-bold mb-1 text-primary">Rp {{ number_format($profitLoss['net_profit'], 0, ',', '.') }}</h4>
-                <div class="d-flex align-items-center text-muted small">
+                <div class="d-flex align-items-center justify-content-between text-muted small">
                     <span class="text-success me-1">Laba Kotor: Rp {{ number_format($profitLoss['gross_profit'], 0, ',', '.') }}</span>
+                    @if($profitLossUrl)
+                        <a href="{{ $profitLossUrl }}" class="stretched-link text-primary" title="Lihat detail laporan laba rugi"><i class="bi bi-arrow-up-right"></i></a>
+                    @endif
                 </div>
             </div>
         </div>
 
         <!-- 3. Total Pembelian (PO) -->
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card-stat">
+            <div class="card-stat position-relative {{ $purchasesUrl ? 'dash-kpi-clickable' : '' }}">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="text-muted small fw-semibold text-uppercase">Total Pembelian</span>
                     <div class="stat-icon bg-warning-subtle text-warning">
@@ -147,16 +213,21 @@
                     </div>
                 </div>
                 <h4 class="fw-bold mb-1 text-dark">Rp {{ number_format($totalPurchasesAmount, 0, ',', '.') }}</h4>
-                <div class="d-flex align-items-center text-muted small">
-                    <span class="badge bg-warning-subtle text-warning me-1">{{ $totalPurchasesCount }} PO Supplier</span>
-                    <span>barang masuk</span>
+                <div class="d-flex align-items-center justify-content-between text-muted small">
+                    <div class="d-flex align-items-center">
+                        <span class="badge bg-warning-subtle text-warning me-1">{{ $totalPurchasesCount }} PO Supplier</span>
+                        <span>barang masuk</span>
+                    </div>
+                    @if($purchasesUrl)
+                        <a href="{{ $purchasesUrl }}" class="stretched-link text-warning" title="Lihat detail pembelian"><i class="bi bi-arrow-up-right"></i></a>
+                    @endif
                 </div>
             </div>
         </div>
 
         <!-- 4. Produk & Stok Menipis -->
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card-stat">
+            <div class="card-stat position-relative {{ $inventoryUrl ? 'dash-kpi-clickable' : '' }}">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="text-muted small fw-semibold text-uppercase">Persediaan Produk</span>
                     <div class="stat-icon bg-danger-subtle text-danger">
@@ -164,12 +235,19 @@
                     </div>
                 </div>
                 <h4 class="fw-bold mb-1 text-dark">{{ $totalProducts }} <span class="fs-6 fw-normal text-muted">Item</span></h4>
-                <div class="d-flex align-items-center text-muted small">
-                    @if($lowStockCount > 0)
-                        <span class="badge bg-danger text-white me-1">{{ $lowStockCount }} Stok Menipis</span>
-                        <a href="{{ route('stocks.index', ['filter' => 'low']) }}" class="text-danger small">Cek detail &rarr;</a>
-                    @else
-                        <span class="badge bg-success-subtle text-success">Stok Aman</span>
+                <div class="d-flex align-items-center justify-content-between text-muted small">
+                    <div class="d-flex align-items-center">
+                        @if($lowStockCount > 0)
+                            <span class="badge bg-danger text-white me-1">{{ $lowStockCount }} Stok Menipis</span>
+                            @if($lowStockUrl)
+                                <a href="{{ $lowStockUrl }}" class="text-danger small position-relative z-1">Cek detail &rarr;</a>
+                            @endif
+                        @else
+                            <span class="badge bg-success-subtle text-success">Stok Aman</span>
+                        @endif
+                    </div>
+                    @if($inventoryUrl)
+                        <a href="{{ $inventoryUrl }}" class="stretched-link text-danger" title="Lihat detail persediaan produk"><i class="bi bi-arrow-up-right"></i></a>
                     @endif
                 </div>
             </div>
@@ -179,45 +257,65 @@
     <!-- Row 2: Secondary Quick Stats -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
-            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3">
-                <div class="rounded-circle bg-info-subtle text-info p-3 d-flex align-items-center justify-content-center" style="width: 44px; height: 44px;">
+            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3 position-relative h-100 {{ $customersUrl ? 'dash-kpi-clickable' : '' }}">
+                <div class="rounded-circle bg-info-subtle text-info p-3 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px;">
                     <i class="bi bi-people fs-5"></i>
                 </div>
-                <div>
-                    <div class="text-muted small">Total Pelanggan</div>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small d-flex justify-content-between align-items-center">
+                        <span>Total Pelanggan</span>
+                        @if($customersUrl)
+                            <a href="{{ $customersUrl }}" class="stretched-link text-info" title="Lihat daftar pelanggan"><i class="bi bi-arrow-up-right"></i></a>
+                        @endif
+                    </div>
                     <div class="fw-bold fs-5">{{ $totalCustomers }} Member</div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3">
-                <div class="rounded-circle bg-secondary-subtle text-secondary p-3 d-flex align-items-center justify-content-center" style="width: 44px; height: 44px;">
+            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3 position-relative h-100 {{ $suppliersUrl ? 'dash-kpi-clickable' : '' }}">
+                <div class="rounded-circle bg-secondary-subtle text-secondary p-3 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px;">
                     <i class="bi bi-truck fs-5"></i>
                 </div>
-                <div>
-                    <div class="text-muted small">Total Supplier</div>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small d-flex justify-content-between align-items-center">
+                        <span>Total Supplier</span>
+                        @if($suppliersUrl)
+                            <a href="{{ $suppliersUrl }}" class="stretched-link text-secondary" title="Lihat daftar supplier"><i class="bi bi-arrow-up-right"></i></a>
+                        @endif
+                    </div>
                     <div class="fw-bold fs-5">{{ $totalSuppliers }} Mitra</div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3">
-                <div class="rounded-circle bg-purple-subtle text-primary p-3 d-flex align-items-center justify-content-center" style="width: 44px; height: 44px; background-color: #f3e8ff;">
+            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3 position-relative h-100 {{ $expensesUrl ? 'dash-kpi-clickable' : '' }}">
+                <div class="rounded-circle bg-purple-subtle text-primary p-3 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px; background-color: #f3e8ff;">
                     <i class="bi bi-cash-stack fs-5"></i>
                 </div>
-                <div>
-                    <div class="text-muted small">Biaya Operasional</div>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small d-flex justify-content-between align-items-center">
+                        <span>Biaya Operasional</span>
+                        @if($expensesUrl)
+                            <a href="{{ $expensesUrl }}" class="stretched-link text-primary" title="Lihat detail biaya operasional"><i class="bi bi-arrow-up-right"></i></a>
+                        @endif
+                    </div>
                     <div class="fw-bold fs-5">Rp {{ number_format($profitLoss['expenses'], 0, ',', '.') }}</div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3">
-                <div class="rounded-circle bg-success-subtle text-success p-3 d-flex align-items-center justify-content-center" style="width: 44px; height: 44px;">
+            <div class="card-custom p-3 bg-white d-flex align-items-center gap-3 position-relative h-100 {{ $cogsUrl ? 'dash-kpi-clickable' : '' }}">
+                <div class="rounded-circle bg-success-subtle text-success p-3 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px;">
                     <i class="bi bi-check2-circle fs-5"></i>
                 </div>
-                <div>
-                    <div class="text-muted small">HPP Terjual (COGS)</div>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small d-flex justify-content-between align-items-center">
+                        <span>HPP Terjual (COGS)</span>
+                        @if($cogsUrl)
+                            <a href="{{ $cogsUrl }}" class="stretched-link text-success" title="Lihat detail HPP produk terjual"><i class="bi bi-arrow-up-right"></i></a>
+                        @endif
+                    </div>
                     <div class="fw-bold fs-5">Rp {{ number_format($profitLoss['total_cogs'], 0, ',', '.') }}</div>
                 </div>
             </div>

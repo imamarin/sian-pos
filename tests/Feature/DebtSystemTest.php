@@ -3395,6 +3395,39 @@ class DebtSystemTest extends TestCase
             ->assertSee('id="successWaPhoneInput"', false)
             ->assertSee('Kirim Struk ke WhatsApp (wa.me)');
     }
+
+    public function test_dashboard_kpi_cards_link_to_detail_pages_respecting_permissions(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+
+        $params = [
+            'period' => 'today',
+            'start_date' => now()->format('Y-m-d'),
+            'end_date' => now()->format('Y-m-d'),
+        ];
+
+        // Super Admin sees clickable links for all 8 KPI cards matching the active period
+        $this->actingAs($admin)->get(route('dashboard', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertSee(route('reports.sales', $params))
+            ->assertSee(route('reports.profit-loss', $params))
+            ->assertSee(route('reports.purchases', $params))
+            ->assertSee(route('stocks.index'))
+            ->assertSee(route('customers.index'))
+            ->assertSee(route('suppliers.index'))
+            ->assertSee(route('reports.finance-cash-bank', $params))
+            ->assertSee(route('reports.sales-by-product', $params));
+
+        // Kasir only gets links for modules they are permitted to access
+        $this->actingAs($kasir)->get(route('dashboard', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertSee(route('sales.index', ['start_date' => $params['start_date'], 'end_date' => $params['end_date']]))
+            ->assertSee(route('customers.index'))
+            ->assertDontSee(route('reports.profit-loss', $params))
+            ->assertDontSee(route('reports.finance-cash-bank', $params))
+            ->assertDontSee(route('suppliers.index'));
+    }
 }
 
 
