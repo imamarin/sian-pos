@@ -153,4 +153,94 @@ class SaleController extends Controller
             'wa_url' => $waUrl,
         ];
     }
+
+    /**
+     * Susun teks struk kasir lengkap + link Invoice PDF bertanda tangan untuk dikirim lewat wa.me dari POS.
+     */
+    public static function buildWhatsappReceiptPayload(Sale $sale): array
+    {
+        $sale->loadMissing(['customer', 'branch', 'details.product.unit', 'returns']);
+
+        $storeProfile = BranchContext::storeProfile($sale->branch_id);
+        $storeName = $storeProfile['store_name'] ?? 'Kasir POS';
+
+        $rawPhone = (string) ($sale->customer?->phone ?? '');
+        $digits = preg_replace('/[^0-9]/', '', $rawPhone);
+        if (str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        } elseif ($digits !== '' && !str_starts_with($digits, '62')) {
+            $digits = '62' . $digits;
+        }
+
+        $publicPdfUrl = URL::signedRoute('sales.public-invoice-pdf', ['sale' => $sale->id]);
+        $customerName = $sale->customer?->name ?: 'Pelanggan Umum';
+
+        $methodLabel = match ($sale->payment_method) {
+            'cash' => 'Tunai',
+            'qris' => 'QRIS',
+            'transfer' => 'Transfer',
+            'debit' => 'Debit',
+            'credit' => 'Kredit',
+            'debt' => 'Tempo/Hutang',
+            'split' => 'Split Payment',
+            default => strtoupper((string) $sale->payment_method),
+        };
+
+        $lines = [
+            "*STRUK PEMBELIAN - {$storeName}*",
+            "No. Nota: *{$sale->invoice_number}*",
+            'Tanggal: ' . $sale->transaction_date->format('d/m/Y H:i'),
+            "Pelanggan: {$customerName}",
+            '',
+            'Rincian Belanja:',
+        ];
+
+        foreach ($sale->details as $item) {
+            $qtyText = rtrim(rtrim(number_format((float) $item->qty, 3, ',', '.'), '0'), ',');
+            $unitText = $item->product?->unit?->short_name ?? '';
+            $unitSuffix = $unitText !== '' ? " {$unitText}" : '';
+            $lines[] = "- {$item->product_name} ({$qtyText}{$unitSuffix} x Rp " . number_format((float) $item->selling_price, 0, ',', '.') . ') = Rp ' . number_format((float) $item->subtotal, 0, ',', '.');
+        }
+
+        $lines[] = '';
+        if ((float) $sale->discount_amount > 0) {
+            $lines[] = 'Diskon: -Rp ' . number_format((float) $sale->discount_amount, 0, ',', '.');
+        }
+        if ((float) $sale->voucher_discount > 0) {
+            $lines[] = "Voucher ({$sale->voucher_code}): -Rp " . number_format((float) $sale->voucher_discount, 0, ',', '.');
+        }
+        if ((float) $sale->tax_amount > 0) {
+            $lines[] = 'PPN: Rp ' . number_format((float) $sale->tax_amount, 0, ',', '.');
+        }
+        if ((float) $sale->shipping_cost > 0) {
+            $lines[] = 'Ongkir: Rp ' . number_format((float) $sale->shipping_cost, 0, ',', '.');
+        }
+
+        $lines[] = '*Total: Rp ' . number_format((float) $sale->grand_total, 0, ',', '.') . '*';
+        $lines[] = "Bayar ({$methodLabel}): Rp " . number_format((float) $sale->paid_amount, 0, ',', '.');
+
+        if ((float) $sale->remaining_debt > 0) {
+            $lines[] = 'Sisa Hutang: *Rp ' . number_format((float) $sale->remaining_debt, 0, ',', '.') . '*';
+        } else {
+            $lines[] = 'Kembalian: Rp ' . number_format((float) $sale->change_amount, 0, ',', '.');
+        }
+
+        $lines[] = '';
+        $lines[] = 'Invoice PDF:';
+        $lines[] = $publicPdfUrl;
+        $lines[] = '';
+        $lines[] = $storeProfile['receipt_footer'] ?? 'Terima kasih telah berbelanja!';
+
+        $message = implode("\n", $lines);
+        $waUrl = $digits !== ''
+            ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($message)
+            : 'https://wa.me/?text=' . rawurlencode($message);
+
+        return [
+            'phone' => $digits,
+            'message' => $message,
+            'pdf_url' => $publicPdfUrl,
+            'wa_url' => $waUrl,
+        ];
+    }
 }

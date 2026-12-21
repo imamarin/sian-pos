@@ -1092,6 +1092,8 @@ class ReportController extends Controller
             ['BEBAN', 'Beban Operasional (Kas Keluar)', (float) (-$pl['expenses'])],
             ['BEBAN', 'Penyusutan & Kerugian Stok', (float) (-$pl['stock_shrinkage'])],
             ['BEBAN', 'Total Beban Operasional & Penyusutan', (float) (-$pl['total_expenses_and_shrinkage'])],
+            ['LABA KOTOR', 'LABA KOTOR (GROSS PROFIT)', (float) $pl['gross_profit']],
+            ['INFO', 'Uang Lebih Shift Kasir (' . (int) ($pl['cash_overage_shifts_count'] ?? 0) . ' Shift - Informasi Terpisah)', (float) ($pl['cash_overage'] ?? 0)],
         ];
 
         $allocRows = [];

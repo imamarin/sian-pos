@@ -234,6 +234,19 @@
                     {{ $profitLoss['gross_profit'] < 0 ? '-' : '' }}Rp {{ number_format(abs($profitLoss['gross_profit']), 0, ',', '.') }}
                 </td>
             </tr>
+
+            <!-- UANG LEBIH SHIFT KASIR -->
+            <tr style="background-color: #f8fafc;">
+                <td style="font-weight: bold;">
+                    UANG LEBIH SHIFT KASIR
+                    <span style="font-weight: normal; color: #555; font-size: 8.5px;">
+                        ({{ (int) ($profitLoss['cash_overage_shifts_count'] ?? 0) }} shift &bull; Informasi terpisah, tidak mengubah Laba Kotor)
+                    </span>
+                </td>
+                <td class="text-right fw-bold" style="{{ ($profitLoss['cash_overage'] ?? 0) > 0 ? 'color: #1d4ed8;' : 'color: #666;' }}">
+                    {{ ($profitLoss['cash_overage'] ?? 0) > 0 ? '+ ' : '' }}Rp {{ number_format($profitLoss['cash_overage'] ?? 0, 0, ',', '.') }}
+                </td>
+            </tr>
         </tbody>
     </table>
 

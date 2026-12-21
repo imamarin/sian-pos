@@ -711,22 +711,32 @@
 
 <!-- MODAL TRANSAKSI BERHASIL & CETAK STRUK -->
 <div class="modal fade" id="successModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
-    <div class="modal-dialog modal-dialog-centered modal-sm text-center">
+    <div class="modal-dialog modal-dialog-centered text-center" style="max-width: 390px;">
         <div class="modal-content rounded-4 border-0 shadow p-4">
             <div class="text-success mb-3">
-                <i class="bi bi-check-circle-fill" style="font-size: 4rem;"></i>
+                <i class="bi bi-check-circle-fill" style="font-size: 3.75rem;"></i>
             </div>
             <h5 class="fw-bold mb-1">Transaksi Berhasil!</h5>
             <p class="text-muted small mb-3" id="successInvoiceText">Invoice: INV-XXXX</p>
 
-            <div class="p-3 bg-light rounded-3 mb-4 border">
+            <div class="p-3 bg-light rounded-3 mb-3 border">
                 <small class="text-muted d-block" id="successChangeLabel">Uang Kembalian:</small>
                 <h3 class="fw-bold text-success mb-0" id="successChangeText">Rp 0</h3>
+            </div>
+
+            <div class="text-start mb-3">
+                <label for="successWaPhoneInput" class="form-label small fw-semibold text-muted mb-1">
+                    <i class="bi bi-whatsapp text-success me-1"></i> No. WhatsApp Tujuan <span class="fw-normal">(Opsional)</span>
+                </label>
+                <input type="text" id="successWaPhoneInput" class="form-control form-control-sm" placeholder="08xxxxxxxx / 628xxxxxxxx (kosong = pilih kontak di WA)" oninput="updateSuccessWaLink()">
             </div>
 
             <div class="d-flex flex-column gap-2">
                 <a href="#" id="btnPrintReceipt" target="_blank" class="btn btn-primary-custom py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
                     <i class="bi bi-printer-fill"></i> Cetak Struk Kasir
+                </a>
+                <a href="#" id="btnSendReceiptWa" target="_blank" rel="noopener noreferrer" class="btn btn-success py-2 shadow-sm d-flex align-items-center justify-content-center gap-2 fw-semibold">
+                    <i class="bi bi-whatsapp"></i> Kirim Struk ke WhatsApp (wa.me)
                 </a>
                 <button type="button" class="btn btn-light border py-2" data-bs-dismiss="modal" onclick="resetPos()">
                     Transaksi Baru (ESC)
@@ -2369,6 +2379,12 @@
                     successText.className = 'fw-bold text-success mb-0';
                 }
                 document.getElementById('btnPrintReceipt').href = res.receipt_url;
+                lastSuccessWaMessage = res.wa_message || '';
+                const waPhoneEl = document.getElementById('successWaPhoneInput');
+                if (waPhoneEl) {
+                    waPhoneEl.value = res.wa_phone || '';
+                }
+                updateSuccessWaLink();
 
                 successModal.show();
             } else {
@@ -2380,6 +2396,28 @@
             btn.innerHTML = '<i class="bi bi-check2-circle"></i> Selesai & Bayar (Enter)';
             alert('Terjadi kesalahan jaringan.');
         });
+    }
+
+    let lastSuccessWaMessage = '';
+
+    function normalizePosWaPhone(raw) {
+        let digits = (raw || '').toString().replace(/[^0-9]/g, '');
+        if (!digits) return '';
+        if (digits.startsWith('0')) {
+            digits = '62' + digits.substring(1);
+        } else if (!digits.startsWith('62')) {
+            digits = '62' + digits;
+        }
+        return digits;
+    }
+
+    function updateSuccessWaLink() {
+        const btnWa = document.getElementById('btnSendReceiptWa');
+        if (!btnWa) return;
+        const phoneInput = document.getElementById('successWaPhoneInput');
+        const phone = normalizePosWaPhone(phoneInput ? phoneInput.value : '');
+        const base = phone ? `https://wa.me/${phone}` : 'https://wa.me/';
+        btnWa.href = `${base}?text=${encodeURIComponent(lastSuccessWaMessage)}`;
     }
 
     // ==========================================

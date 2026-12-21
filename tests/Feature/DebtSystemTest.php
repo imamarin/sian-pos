@@ -3254,6 +3254,28 @@ class DebtSystemTest extends TestCase
         $zip->close();
         $this->assertStringContainsString('Kembalian Tidak Diambil Pelanggan', $sheetXml);
         $this->assertStringNotContainsString('Uang lebih dua bulan lalu', $sheetXml);
+
+        // 8. Profit & Loss report (Web, PDF, Excel) displays Uang Lebih Shift Kasir right below LABA KOTOR
+        $plToday = app(\App\Services\ReportService::class)->getProfitLossReport(now()->startOfMonth(), now()->endOfMonth());
+        $this->assertEquals(20000.0, (float) $plToday['cash_overage']);
+        $this->assertEquals(2, (int) $plToday['cash_overage_shifts_count']);
+
+        $this->actingAs($owner)->get(route('reports.profit-loss', ['period' => 'this_month']))
+            ->assertStatus(200)
+            ->assertSeeInOrder(['LABA KOTOR (GROSS PROFIT)', 'UANG LEBIH SHIFT KASIR', '2 Shift', '+ Rp 20.000']);
+
+        $this->actingAs($owner)->get(route('reports.profit-loss.pdf', ['period' => 'this_month']))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        $plExcelRes = $this->actingAs($owner)->get(route('reports.profit-loss.excel', ['period' => 'this_month']));
+        $plExcelRes->assertStatus(200);
+        $plZip = new \ZipArchive();
+        $this->assertTrue($plZip->open($plExcelRes->getFile()->getPathname()) === true);
+        $plSheet1 = (string) $plZip->getFromName('xl/worksheets/sheet1.xml');
+        $plZip->close();
+        $this->assertStringContainsString('Uang Lebih Shift Kasir', $plSheet1);
+        $this->assertStringContainsString('20000', $plSheet1);
     }
 
     public function test_sales_history_whatsapp_pdf_invoice_button_and_signed_public_pdf_link(): void
@@ -3308,6 +3330,20 @@ class DebtSystemTest extends TestCase
         // Unsigned / tampered URL is blocked (403)
         $this->get(route('sales.public-invoice-pdf', ['sale' => $sale->id]))
             ->assertStatus(403);
+
+        // POS checkout JSON returns wa_phone, wa_url, and wa_message with item breakdown & signed PDF link
+        $this->assertEquals('6281234567890', $res->json('wa_phone'));
+        $this->assertStringStartsWith('https://wa.me/6281234567890?text=', (string) $res->json('wa_url'));
+        $this->assertStringContainsString($sale->invoice_number, (string) $res->json('wa_message'));
+        $this->assertStringContainsString($product->name, (string) $res->json('wa_message'));
+        $this->assertStringContainsString('Invoice PDF:', (string) $res->json('wa_message'));
+
+        // POS page modal renders the WhatsApp send button & phone input
+        $this->actingAs($admin)->get(route('pos.index'))
+            ->assertStatus(200)
+            ->assertSee('id="btnSendReceiptWa"', false)
+            ->assertSee('id="successWaPhoneInput"', false)
+            ->assertSee('Kirim Struk ke WhatsApp (wa.me)');
     }
 }
 

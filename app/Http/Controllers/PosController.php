@@ -107,6 +107,7 @@ class PosController extends Controller
 
         try {
             $sale = $this->saleService->processCheckout($validated, Auth::id());
+            $waReceipt = SaleController::buildWhatsappReceiptPayload($sale);
 
             return response()->json([
                 'success' => true,
@@ -116,7 +117,10 @@ class PosController extends Controller
                 'change_amount' => (float) $sale->change_amount,
                 'remaining_debt' => $sale->remaining_debt,
                 'payment_status' => $sale->payment_status,
-                'receipt_url' => route('sales.receipt', $sale->id),
+                'receipt_url' => route('sales.receipt', ['sale' => $sale->id], false),
+                'wa_phone' => $waReceipt['phone'],
+                'wa_message' => $waReceipt['message'],
+                'wa_url' => $waReceipt['wa_url'],
             ]);
         } catch (Exception $e) {
             return response()->json([

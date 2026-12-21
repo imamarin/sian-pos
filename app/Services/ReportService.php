@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Branch;
+use App\Models\CashShift;
 use App\Models\CashTransaction;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -177,6 +178,14 @@ class ReportService
         $grossProfit = $productGrossProfit - $totalExpensesAndShrinkage;
         $netProfit = $grossProfit;
 
+        // Informasi Uang Lebih Shift Kasir pada periode terpilih (terpisah, tidak mengubah Laba Kotor)
+        $overageQuery = CashShift::where('status', 'closed')
+            ->where('difference', '>', 0)
+            ->whereBetween('closed_at', [$start, $end]);
+        BranchContext::applyScope($overageQuery, 'branch_id');
+        $cashOverage = (float) (clone $overageQuery)->sum('difference');
+        $cashOverageShiftsCount = (int) (clone $overageQuery)->count();
+
         return [
             'total_revenue' => $totalProductRevenue,
             'total_product_revenue' => $totalProductRevenue,
@@ -196,6 +205,8 @@ class ReportService
             'stock_shrinkage_events' => $stockShrinkageEvents,
             'total_expenses_and_shrinkage' => $totalExpensesAndShrinkage,
             'net_profit' => $netProfit,
+            'cash_overage' => $cashOverage,
+            'cash_overage_shifts_count' => $cashOverageShiftsCount,
         ];
     }
 

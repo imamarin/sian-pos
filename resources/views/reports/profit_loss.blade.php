@@ -261,6 +261,25 @@
                             {{ $profitLoss['gross_profit'] < 0 ? '- ' : '' }}Rp {{ number_format(abs($profitLoss['gross_profit']), 0, ',', '.') }}
                         </td>
                     </tr>
+
+                    <!-- Informasi Uang Lebih Shift Kasir (Tepat di Bawah Laba Kotor) -->
+                    <tr class="table-light">
+                        <td class="text-dark">
+                            <i class="bi bi-cash-coin text-primary me-1 d-print-none"></i>
+                            <strong>UANG LEBIH SHIFT KASIR</strong>
+                            <span class="text-muted small">(Informasi terpisah, tidak mengubah Laba Kotor)</span>
+                            @if(($profitLoss['cash_overage_shifts_count'] ?? 0) > 0)
+                                <a href="{{ route('cash-shifts.index', ['filter' => 'overage', 'period' => 'custom', 'start_date' => $start->format('Y-m-d'), 'end_date' => $end->format('Y-m-d')]) }}"
+                                   class="badge bg-primary-subtle text-primary border border-primary-subtle text-decoration-none ms-1 d-print-none"
+                                   title="Lihat daftar shift kasir dengan uang lebih pada periode ini">
+                                    {{ $profitLoss['cash_overage_shifts_count'] }} Shift <i class="bi bi-box-arrow-up-right ms-1"></i>
+                                </a>
+                            @endif
+                        </td>
+                        <td class="text-end fw-bold {{ ($profitLoss['cash_overage'] ?? 0) > 0 ? 'text-primary' : 'text-muted' }}">
+                            {{ ($profitLoss['cash_overage'] ?? 0) > 0 ? '+ ' : '' }}Rp {{ number_format($profitLoss['cash_overage'] ?? 0, 0, ',', '.') }}
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>
