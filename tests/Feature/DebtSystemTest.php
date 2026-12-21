@@ -2610,10 +2610,17 @@ class DebtSystemTest extends TestCase
         $product = Product::firstOrFail();
         $product->update(['stock' => 10.5]);
 
-        // Form renders step="any" so browser accepts decimals
-        $this->actingAs($admin)->get(route('stock-opnames.create'))
+        // Form pre-populates all products directly without "Tambah Baris Produk" button and supports decimals
+        $allProducts = Product::where('branch_id', $product->branch_id)->orderBy('name')->get();
+        $createRes = $this->actingAs($admin)->get(route('stock-opnames.create'))
             ->assertStatus(200)
-            ->assertSee('step="any"', false);
+            ->assertDontSee('Tambah Baris Produk')
+            ->assertSee('step="any"', false)
+            ->assertSee('id="opnameProductSearch"', false);
+        foreach ($allProducts as $p) {
+            $createRes->assertSee($p->name)
+                ->assertSee('value="' . $p->id . '"', false);
+        }
 
         // Submit decimal physical_stock (dot format)
         $this->actingAs($admin)->post(route('stock-opnames.store'), [

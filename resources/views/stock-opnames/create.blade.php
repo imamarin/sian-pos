@@ -30,86 +30,153 @@
             </div>
         </div>
 
+        @php
+            $opnameCategories = $products->pluck('category')->filter()->unique('id')->sortBy('name')->values();
+        @endphp
+
         <div class="card card-custom p-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h6 class="fw-bold mb-0"><i class="bi bi-list-check text-primary me-2"></i> Daftar Produk & Hasil Perhitungan Fisik</h6>
+                <div>
+                    <h6 class="fw-bold mb-0"><i class="bi bi-list-check text-primary me-2"></i> Daftar Produk &amp; Hasil Perhitungan Fisik</h6>
+                    <small class="text-muted">
+                        Seluruh produk aktif di cabang ini otomatis ditampilkan (<strong id="opnameTotalCount">{{ $products->count() }}</strong> produk &bull;
+                        <strong class="text-danger" id="opnameDiffCount">0</strong> berselisih)
+                    </small>
+                </div>
                 <div class="d-flex align-items-center gap-2">
                     <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-toggle="modal" data-bs-target="#manageReasonsModal" onclick="renderManageReasonsList()">
                         <i class="bi bi-tags me-1"></i> Kelola Pilihan Alasan
                     </button>
-                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill" onclick="addRow()">
-                        <i class="bi bi-plus-circle me-1"></i> Tambah Baris Produk
-                    </button>
+                </div>
+            </div>
+
+            <!-- Bar Pencarian & Filter Cepat Produk -->
+            <div class="row g-2 align-items-center mb-3 bg-light p-2 rounded-3 border">
+                <div class="col-12 col-md-5">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                        <input type="text" id="opnameProductSearch" class="form-control border-start-0" placeholder="Cari nama produk atau SKU..." oninput="filterOpnameRows()">
+                    </div>
+                </div>
+                <div class="col-6 col-md-4">
+                    <select id="opnameCategoryFilter" class="form-select form-select-sm" onchange="filterOpnameRows()">
+                        <option value="">Semua Kategori</option>
+                        @foreach($opnameCategories as $cat)
+                            <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="opnameOnlyDiffToggle" onchange="filterOpnameRows()">
+                        <label class="form-check-label small fw-semibold" for="opnameOnlyDiffToggle">Hanya yang berselisih</label>
+                    </div>
                 </div>
             </div>
 
             <div class="table-responsive">
-                <table class="table table-bordered align-middle" id="opnameTable">
+                <table class="table table-bordered table-hover align-middle" id="opnameTable">
                     <thead class="table-light small">
                         <tr>
-                            <th style="min-width: 250px;">Produk</th>
+                            <th style="width: 45px;" class="text-center">#</th>
+                            <th style="min-width: 240px;">Produk</th>
                             <th style="width: 110px;" class="text-center">Stok Sistem</th>
-                            <th style="width: 140px;" class="text-center">Stok Fisik Nyata <span class="text-danger">*</span></th>
-                            <th style="width: 105px;" class="text-center">Selisih</th>
-                            <th style="width: 115px;" class="text-center">% Selisih</th>
-                            <th style="min-width: 250px;">Keterangan / Alasan Selisih</th>
-                            <th style="width: 60px;" class="text-center">Aksi</th>
+                            <th style="width: 145px;" class="text-center">Stok Fisik Nyata <span class="text-danger">*</span></th>
+                            <th style="width: 100px;" class="text-center">Selisih</th>
+                            <th style="width: 110px;" class="text-center">% Selisih</th>
+                            <th style="min-width: 245px;">Keterangan / Alasan Selisih</th>
+                            <th style="width: 55px;" class="text-center">Reset</th>
                         </tr>
                     </thead>
                     <tbody id="opnameBody">
-                        <!-- Initial row -->
-                        <tr class="opname-row">
-                            <td>
-                                <select name="items[0][product_id]" class="form-select product-select" required onchange="handleProductSelect(this, 0)">
-                                    <option value="">Pilih Produk...</option>
-                                    @foreach($products as $p)
-                                        @php $stockClean = rtrim(rtrim(number_format((float) $p->stock, 3, '.', ''), '0'), '.'); @endphp
-                                        <option value="{{ $p->id }}" data-stock="{{ $stockClean }}" data-unit="{{ $p->unit?->short_name ?? 'pcs' }}">
-                                            {{ $p->name }} (SKU: {{ $p->sku }}) - Stok: {{ rtrim(rtrim(number_format((float) $p->stock, 3, ',', '.'), '0'), ',') }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </td>
-                            <td class="text-center">
-                                <span class="fw-bold system-stock-text">0</span>
-                            </td>
-                            <td>
-                                <input type="number" name="items[0][physical_stock]" class="form-control text-center physical-input" value="0" min="0" step="any" inputmode="decimal" required oninput="calcDiff(0)">
-                            </td>
-                            <td class="text-center">
-                                <span class="fw-bold diff-badge badge bg-secondary">0</span>
-                            </td>
-                            <td class="text-center">
-                                <span class="fw-bold diff-pct-badge badge bg-secondary-subtle text-secondary border border-secondary-subtle">0%</span>
-                            </td>
-                            <td>
-                                <div class="input-group input-group-sm">
-                                    <select name="items[0][notes]" class="form-select form-select-sm reason-select" data-prev-value="" onchange="handleReasonChange(this)">
-                                        <option value="">-- Pilih Alasan (Opsional) --</option>
-                                        @foreach($reasons as $r)
-                                            <option value="{{ $r->name }}">{{ $r->name }}</option>
-                                        @endforeach
-                                        <option value="__add_new__">+ Tambah Pilihan Baru...</option>
-                                    </select>
-                                    <button type="button" class="btn btn-outline-primary" title="Tambah pilihan alasan baru" onclick="openAddReasonModal(this.previousElementSibling)">
-                                        <i class="bi bi-plus-lg"></i>
+                        @forelse($products as $idx => $p)
+                            @php
+                                $stockRaw = rtrim(rtrim(number_format((float) $p->stock, 3, '.', ''), '0'), '.');
+                                if ($stockRaw === '' || $stockRaw === '-0') {
+                                    $stockRaw = '0';
+                                }
+                                $stockFmt = rtrim(rtrim(number_format((float) $p->stock, 3, ',', '.'), '0'), ',');
+                                if ($stockFmt === '' || $stockFmt === '-0') {
+                                    $stockFmt = '0';
+                                }
+                                $oldPhys = old("items.{$idx}.physical_stock", $stockRaw);
+                                $oldNote = old("items.{$idx}.notes", '');
+                                $unitShort = $p->unit?->short_name ?? 'pcs';
+                            @endphp
+                            <tr class="opname-row"
+                                data-search="{{ strtolower($p->name . ' ' . $p->sku . ' ' . ($p->category?->name ?? '')) }}"
+                                data-category-id="{{ $p->category_id ?? '' }}"
+                                data-has-diff="0">
+                                <td class="text-center text-muted small">{{ $idx + 1 }}</td>
+                                <td>
+                                    <input type="hidden" name="items[{{ $idx }}][product_id]" value="{{ $p->id }}">
+                                    <div class="fw-semibold text-dark small">{{ $p->name }}</div>
+                                    <div class="text-muted" style="font-size: 0.72rem;">
+                                        <span class="font-monospace">{{ $p->sku }}</span>
+                                        @if($p->category)
+                                            &bull; {{ $p->category->name }}
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="text-center">
+                                    <span class="fw-bold system-stock-text" data-stock="{{ $stockRaw }}">{{ $stockFmt }}</span>
+                                    <div class="text-muted" style="font-size: 0.7rem;">{{ $unitShort }}</div>
+                                </td>
+                                <td>
+                                    <div class="input-group input-group-sm">
+                                        <input type="number"
+                                               name="items[{{ $idx }}][physical_stock]"
+                                               class="form-control text-center fw-bold physical-input"
+                                               value="{{ $oldPhys }}"
+                                               min="0"
+                                               step="any"
+                                               inputmode="decimal"
+                                               required
+                                               oninput="calcRowDiff(this.closest('tr'))">
+                                        <span class="input-group-text bg-light" style="font-size: 0.72rem;">{{ $unitShort }}</span>
+                                    </div>
+                                </td>
+                                <td class="text-center">
+                                    <span class="fw-bold diff-badge badge bg-secondary">0</span>
+                                </td>
+                                <td class="text-center">
+                                    <span class="fw-bold diff-pct-badge badge bg-secondary-subtle text-secondary border border-secondary-subtle">0%</span>
+                                </td>
+                                <td>
+                                    <div class="input-group input-group-sm">
+                                        <select name="items[{{ $idx }}][notes]" class="form-select form-select-sm reason-select" data-prev-value="{{ $oldNote }}" onchange="handleReasonChange(this)">
+                                            <option value="">-- Pilih Alasan (Opsional) --</option>
+                                            @foreach($reasons as $r)
+                                                <option value="{{ $r->name }}" {{ $oldNote === $r->name ? 'selected' : '' }}>{{ $r->name }}</option>
+                                            @endforeach
+                                            <option value="__add_new__">+ Tambah Pilihan Baru...</option>
+                                        </select>
+                                        <button type="button" class="btn btn-outline-primary" title="Tambah pilihan alasan baru" onclick="openAddReasonModal(this.previousElementSibling)">
+                                            <i class="bi bi-plus-lg"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-light btn-sm text-secondary border" title="Samakan kembali dengan stok sistem" onclick="resetRowToSystem(this)">
+                                        <i class="bi bi-arrow-counterclockwise"></i>
                                     </button>
-                                </div>
-                            </td>
-                            <td class="text-center">
-                                <button type="button" class="btn btn-light btn-sm text-danger border" onclick="removeRow(this)">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </td>
-                        </tr>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="8" class="text-center py-5 text-muted">
+                                    Belum ada data produk di cabang ini untuk dilakukan stok opname.
+                                </td>
+                            </tr>
+                        @endforelse
                     </tbody>
                 </table>
             </div>
 
             <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
                 <a href="{{ route('stock-opnames.index') }}" class="btn btn-light rounded-pill px-4">Batal</a>
-                <button type="submit" class="btn btn-primary-custom px-4 shadow-sm" onclick="return confirm('Apakah Anda yakin data fisik sudah benar? Sistem akan menyesuaikan stok produk secara otomatis.')">
-                    <i class="bi bi-check2-all me-1"></i> Simpan & Sesuaikan Stok Sistem
+                <button type="submit" class="btn btn-primary-custom px-4 shadow-sm" {{ $products->isEmpty() ? 'disabled' : '' }} onclick="return confirm('Apakah Anda yakin data fisik sudah benar? Sistem akan menyesuaikan stok produk secara otomatis.')">
+                    <i class="bi bi-check2-all me-1"></i> Simpan &amp; Sesuaikan Stok Sistem
                 </button>
             </div>
         </div>
@@ -167,27 +234,15 @@
     </div>
 </div>
 
-<!-- Product options template for JS -->
-<template id="productOptionsTemplate">
-    <option value="">Pilih Produk...</option>
-    @foreach($products as $p)
-        @php $stockClean = rtrim(rtrim(number_format((float) $p->stock, 3, '.', ''), '0'), '.'); @endphp
-        <option value="{{ $p->id }}" data-stock="{{ $stockClean }}" data-unit="{{ $p->unit?->short_name ?? 'pcs' }}">
-            {{ $p->name }} (SKU: {{ $p->sku }}) - Stok: {{ rtrim(rtrim(number_format((float) $p->stock, 3, ',', '.'), '0'), ',') }}
-        </option>
-    @endforeach
-</template>
-
 @push('scripts')
 <script>
-    let rowIndex = 1;
     let opnameReasons = @json($reasonsData);
     let activeReasonSelect = null;
     let reasonSavedInModal = false;
 
-    const reasonStoreUrl = @json(route('stock-opname-reasons.store'));
-    const reasonDeleteBaseUrl = @json(url('/stock-opname-reasons'));
-    const opnameIndexUrl = @json(route('stock-opnames.index'));
+    const reasonStoreUrl = @json(route('stock-opname-reasons.store', [], false));
+    const reasonDeleteBaseUrl = '/stock-opname-reasons';
+    const opnameIndexUrl = @json(route('stock-opnames.index', [], false));
     const csrfToken = @json(csrf_token());
 
     function escapeHtml(text) {
@@ -477,87 +532,47 @@
         }
     }
 
-    function addRow() {
-        const tbody = document.getElementById('opnameBody');
-        const tr = document.createElement('tr');
-        tr.className = 'opname-row';
-
-        const productOptions = document.getElementById('productOptionsTemplate').innerHTML;
-
-        tr.innerHTML = `
-            <td>
-                <select name="items[${rowIndex}][product_id]" class="form-select product-select" required onchange="handleProductSelect(this, ${rowIndex})">
-                    ${productOptions}
-                </select>
-            </td>
-            <td class="text-center">
-                <span class="fw-bold system-stock-text">0</span>
-            </td>
-            <td>
-                <input type="number" name="items[${rowIndex}][physical_stock]" class="form-control text-center physical-input" value="0" min="0" step="any" inputmode="decimal" required oninput="calcDiff(${rowIndex})">
-            </td>
-            <td class="text-center">
-                <span class="fw-bold diff-badge badge bg-secondary">0</span>
-            </td>
-            <td class="text-center">
-                <span class="fw-bold diff-pct-badge badge bg-secondary-subtle text-secondary border border-secondary-subtle">0%</span>
-            </td>
-            <td>
-                <div class="input-group input-group-sm">
-                    <select name="items[${rowIndex}][notes]" class="form-select form-select-sm reason-select" data-prev-value="" onchange="handleReasonChange(this)">
-                        ${buildReasonOptionsHtml()}
-                    </select>
-                    <button type="button" class="btn btn-outline-primary" title="Tambah pilihan alasan baru" onclick="openAddReasonModal(this.previousElementSibling)">
-                        <i class="bi bi-plus-lg"></i>
-                    </button>
-                </div>
-            </td>
-            <td class="text-center">
-                <button type="button" class="btn btn-light btn-sm text-danger border" onclick="removeRow(this)">
-                    <i class="bi bi-trash"></i>
-                </button>
-            </td>
-        `;
-
-        tbody.appendChild(tr);
-        rowIndex++;
-    }
-
-    function removeRow(btn) {
-        const rows = document.querySelectorAll('.opname-row');
-        if (rows.length > 1) {
-            btn.closest('tr').remove();
-        } else {
-            alert('Minimal harus ada satu produk yang diopname.');
-        }
-    }
-
     function formatQtyDecimal(val) {
         const rounded = Math.round((Number(val) || 0) * 1000) / 1000;
         return rounded.toString();
     }
 
-    function handleProductSelect(select, index) {
-        const row = select.closest('tr');
-        const selectedOption = select.options[select.selectedIndex];
-        const stock = parseFloat(selectedOption.getAttribute('data-stock') || '0') || 0;
-        const stockText = formatQtyDecimal(stock);
-
+    function resetRowToSystem(btn) {
+        const row = btn.closest('tr');
         const sysEl = row.querySelector('.system-stock-text');
-        sysEl.dataset.stock = stockText;
-        sysEl.innerText = stockText.replace('.', ',');
-
         const physicalInput = row.querySelector('.physical-input');
-        if (physicalInput.value === '0' || physicalInput.value === '') {
-            physicalInput.value = stockText; // set default to match system
+        if (sysEl && physicalInput) {
+            physicalInput.value = sysEl.dataset.stock || '0';
+            calcRowDiff(row);
         }
-
-        calcRowDiff(row);
     }
 
-    function calcDiff(index) {
-        const rows = document.querySelectorAll('.opname-row');
-        rows.forEach(r => calcRowDiff(r));
+    function updateDiffSummaryCount() {
+        const diffEl = document.getElementById('opnameDiffCount');
+        if (!diffEl) return;
+        let diffCount = 0;
+        document.querySelectorAll('.opname-row').forEach(r => {
+            if (r.dataset.hasDiff === '1') diffCount++;
+        });
+        diffEl.textContent = diffCount;
+    }
+
+    function filterOpnameRows() {
+        const q = (document.getElementById('opnameProductSearch')?.value || '').trim().toLowerCase();
+        const catId = (document.getElementById('opnameCategoryFilter')?.value || '').trim();
+        const onlyDiff = Boolean(document.getElementById('opnameOnlyDiffToggle')?.checked);
+
+        document.querySelectorAll('.opname-row').forEach(row => {
+            const hay = row.getAttribute('data-search') || '';
+            const rowCat = row.getAttribute('data-category-id') || '';
+            const hasDiff = row.dataset.hasDiff === '1';
+
+            const matchSearch = !q || hay.includes(q);
+            const matchCat = !catId || rowCat === catId;
+            const matchDiff = !onlyDiff || hasDiff;
+
+            row.classList.toggle('d-none', !(matchSearch && matchCat && matchDiff));
+        });
     }
 
     function calcRowDiff(row) {
@@ -567,6 +582,8 @@
         const physicalStock = parseFloat(physicalRaw) || 0;
         const diff = Math.round((physicalStock - systemStock) * 1000) / 1000;
         const diffFormatted = formatQtyDecimal(Math.abs(diff)).replace('.', ',');
+
+        row.dataset.hasDiff = diff !== 0 ? '1' : '0';
 
         const badge = row.querySelector('.diff-badge');
         badge.innerText = diff === 0 ? '0' : ((diff > 0 ? '+' : '-') + diffFormatted);
@@ -600,7 +617,16 @@
                 pctBadge.className = 'fw-bold diff-pct-badge badge bg-secondary-subtle text-secondary border border-secondary-subtle';
             }
         }
+
+        updateDiffSummaryCount();
+        if (document.getElementById('opnameOnlyDiffToggle')?.checked) {
+            filterOpnameRows();
+        }
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.opname-row').forEach(r => calcRowDiff(r));
+    });
 </script>
 @endpush
 @endsection
