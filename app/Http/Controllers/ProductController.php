@@ -9,6 +9,8 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Unit;
 use App\Services\BarcodeService;
+use App\Services\ExcelExportService;
+use App\Services\ProductImportService;
 use App\Services\StockService;
 use App\Support\ActivityLogger;
 use App\Support\BranchContext;
@@ -268,6 +270,81 @@ class ProductController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Download template Excel (.xlsx) untuk import data produk.
+     */
+    public function downloadImportTemplate(
+        ProductImportService $productImportService,
+        ExcelExportService $excelExportService
+    ) {
+        $filename = 'template-import-produk.xlsx';
+        $sheets = $productImportService->buildTemplateSheets();
+
+        return $excelExportService->download($filename, $sheets);
+    }
+
+    /**
+     * Proses import data produk dari file Excel (.xlsx) atau CSV (.csv).
+     */
+    public function importExcel(Request $request, ProductImportService $productImportService)
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'max:5120', 'extensions:xlsx,csv,txt'],
+            'duplicate_mode' => ['nullable', 'in:skip,update'],
+            'auto_create_master' => ['nullable', 'boolean'],
+            'update_stock_on_existing' => ['nullable', 'boolean'],
+        ], [
+            'file.required' => 'Pilih file Excel (.xlsx) atau CSV (.csv) yang akan diimpor.',
+            'file.file' => 'Unggahan harus berupa file yang valid.',
+            'file.max' => 'Ukuran file maksimal 5 MB.',
+            'file.extensions' => 'Format file harus .xlsx atau .csv.',
+        ]);
+
+        $uploadedFile = $request->file('file');
+        $extension = strtolower($uploadedFile->getClientOriginalExtension());
+
+        try {
+            $result = $productImportService->import(
+                filePath: $uploadedFile->getRealPath(),
+                extension: $extension,
+                options: [
+                    'duplicate_mode' => $request->input('duplicate_mode', 'skip'),
+                    'auto_create_master' => $request->boolean('auto_create_master', true),
+                    'update_stock_on_existing' => $request->boolean('update_stock_on_existing', false),
+                ],
+                userId: Auth::id()
+            );
+        } catch (\Throwable $e) {
+            return redirect()->route('products.index')
+                ->with('error', 'Import gagal: ' . $e->getMessage());
+        }
+
+        $parts = [];
+        if ($result['created'] > 0) {
+            $parts[] = "{$result['created']} produk baru ditambahkan";
+        }
+        if ($result['updated'] > 0) {
+            $parts[] = "{$result['updated']} produk diperbarui";
+        }
+        if ($result['skipped'] > 0) {
+            $parts[] = "{$result['skipped']} dilewati";
+        }
+        if ($result['failed'] > 0) {
+            $parts[] = "{$result['failed']} gagal";
+        }
+
+        $message = 'Import selesai: ' . (!empty($parts) ? implode(', ', $parts) : 'tidak ada data diproses') . '.';
+        if ($result['created_categories'] > 0 || $result['created_units'] > 0) {
+            $message .= " Master baru dibuat otomatis: {$result['created_categories']} kategori, {$result['created_units']} satuan.";
+        }
+
+        $flashKey = ($result['created'] > 0 || $result['updated'] > 0) ? 'success' : 'error';
+
+        return redirect()->route('products.index')
+            ->with($flashKey, $message)
+            ->with('import_result', $result);
     }
 
     /**

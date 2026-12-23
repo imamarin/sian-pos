@@ -24,11 +24,48 @@
             <a href="{{ route('products.export.excel') }}" class="btn btn-outline-success btn-sm rounded-pill px-3 d-flex align-items-center gap-1 shadow-sm">
                 <i class="bi bi-file-earmark-spreadsheet"></i> Ekspor CSV / Excel
             </a>
+            @if(auth()->user()->hasPermission('products.manage'))
+                <button type="button" class="btn btn-success btn-sm rounded-pill px-3 d-flex align-items-center gap-1 shadow-sm" data-bs-toggle="modal" data-bs-target="#importProductsModal">
+                    <i class="bi bi-file-earmark-arrow-up"></i> Import Excel
+                </button>
+            @endif
             <a href="{{ route('products.create') }}" class="btn btn-primary-custom d-flex align-items-center gap-1 shadow-sm">
                 <i class="bi bi-plus-circle-fill"></i> Tambah Produk Baru
             </a>
         </div>
     </div>
+
+    @if(session('import_result'))
+        @php
+            $imp = session('import_result');
+            $impErrors = $imp['errors'] ?? [];
+        @endphp
+        <div class="alert alert-light border border-success-subtle shadow-sm rounded-3 mb-4 alert-dismissible fade show" role="alert">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <strong class="text-dark"><i class="bi bi-file-earmark-check text-success me-1"></i>Ringkasan Import Produk:</strong>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">{{ $imp['created'] ?? 0 }} Baru</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ $imp['updated'] ?? 0 }} Diperbarui</span>
+                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">{{ $imp['skipped'] ?? 0 }} Dilewati</span>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{{ $imp['failed'] ?? 0 }} Gagal</span>
+                @if(($imp['created_categories'] ?? 0) > 0 || ($imp['created_units'] ?? 0) > 0)
+                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                        +{{ $imp['created_categories'] ?? 0 }} Kategori, +{{ $imp['created_units'] ?? 0 }} Satuan otomatis
+                    </span>
+                @endif
+            </div>
+            @if(!empty($impErrors))
+                <details class="mt-2 small">
+                    <summary class="text-danger fw-semibold" style="cursor: pointer;">Lihat detail baris dilewati / gagal ({{ count($impErrors) }})</summary>
+                    <ul class="mb-0 mt-2 ps-3 text-muted" style="max-height: 180px; overflow-y: auto;">
+                        @foreach($impErrors as $errLine)
+                            <li>{{ $errLine }}</li>
+                        @endforeach
+                    </ul>
+                </details>
+            @endif
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
+        </div>
+    @endif
 
     <!-- Filter & Search Toolbar Card -->
     <div class="card card-custom p-3 mb-4">
@@ -253,6 +290,95 @@
     </div>
 </div>
 
+@if(auth()->user()->hasPermission('products.manage'))
+    @php
+        $importTargetBranch = \App\Support\BranchContext::operationalBranch();
+    @endphp
+    <!-- Modal Import Produk dari Excel -->
+    <div class="modal fade" id="importProductsModal" tabindex="-1" aria-labelledby="importProductsModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <form action="{{ route('products.import') }}" method="POST" enctype="multipart/form-data" class="modal-content rounded-4 border-0 shadow" id="importProductsForm">
+                @csrf
+                <div class="modal-header border-bottom">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0" id="importProductsModalLabel">
+                            <i class="bi bi-file-earmark-arrow-up text-success me-1"></i> Import Data Produk dari Excel
+                        </h6>
+                        <small class="text-muted">Unggah file <code>.xlsx</code> atau <code>.csv</code> untuk menambah atau memperbarui produk secara massal</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-success-subtle bg-success-subtle border border-success-subtle rounded-3 py-2 px-3 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+                        <div class="small text-dark">
+                            <strong><i class="bi bi-1-circle-fill text-success me-1"></i>Belum punya format file?</strong><br>
+                            <span class="text-muted">Unduh template Excel (.xlsx) lengkap dengan petunjuk &amp; referensi kategori/satuan.</span>
+                        </div>
+                        <a href="{{ route('products.import.template') }}" class="btn btn-sm btn-success rounded-pill px-3 flex-shrink-0">
+                            <i class="bi bi-download me-1"></i> Unduh Template (.xlsx)
+                        </a>
+                    </div>
+
+                    @if($importTargetBranch)
+                        <div class="small text-muted mb-3">
+                            <i class="bi bi-shop me-1 text-primary"></i>
+                            Target Cabang Import: <strong class="text-dark">{{ $importTargetBranch->name }}</strong>
+                        </div>
+                    @endif
+
+                    <div class="mb-3">
+                        <label for="importExcelFile" class="form-label fw-semibold small">
+                            <i class="bi bi-2-circle-fill text-primary me-1"></i>Pilih File Excel / CSV <span class="text-danger">*</span>
+                        </label>
+                        <input
+                            type="file"
+                            class="form-control"
+                            id="importExcelFile"
+                            name="file"
+                            accept=".xlsx,.csv"
+                            required
+                        >
+                        <div class="form-text">
+                            Format didukung: <strong>.xlsx</strong> (disarankan) atau <strong>.csv</strong> (koma / titik koma). Maksimal 5 MB.
+                            Kolom wajib: <strong>Nama Produk</strong> dan <strong>Harga Jual</strong>.
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label for="importDuplicateMode" class="form-label fw-semibold small">Jika SKU / Barcode Sudah Ada</label>
+                            <select name="duplicate_mode" id="importDuplicateMode" class="form-select form-select-sm">
+                                <option value="skip" selected>Lewati baris duplikat (Aman)</option>
+                                <option value="update">Perbarui data produk yang sudah ada</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6 d-flex flex-column justify-content-center gap-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="auto_create_master" value="1" id="chkAutoCreateMaster" checked>
+                                <label class="form-check-label small" for="chkAutoCreateMaster">
+                                    Otomatis buat Kategori &amp; Satuan jika belum ada
+                                </label>
+                            </div>
+                            <div class="form-check d-none" id="wrapUpdateStockOnExisting">
+                                <input class="form-check-input" type="checkbox" name="update_stock_on_existing" value="1" id="chkUpdateStockOnExisting">
+                                <label class="form-check-label small text-warning-emphasis" for="chkUpdateStockOnExisting">
+                                    Ikut sesuaikan stok produk lama (via Stock Adjustment)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-2">
+                    <button type="button" class="btn btn-sm btn-light border rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-success rounded-pill px-4 fw-semibold" id="btnSubmitImportProducts">
+                        <i class="bi bi-cloud-upload me-1"></i> Mulai Import
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+@endif
+
 @php
     $activeFilterParams = request()->only(['search', 'category_id', 'unit_id', 'status', 'stock_status']);
 @endphp
@@ -411,6 +537,32 @@
         }
 
         bulkDeleteForm.submit();
+    }
+
+    // Modal Import Excel controls
+    const importDuplicateModeEl = document.getElementById('importDuplicateMode');
+    const wrapUpdateStockEl = document.getElementById('wrapUpdateStockOnExisting');
+    const chkUpdateStockEl = document.getElementById('chkUpdateStockOnExisting');
+    const importProductsForm = document.getElementById('importProductsForm');
+    const btnSubmitImport = document.getElementById('btnSubmitImportProducts');
+
+    if (importDuplicateModeEl && wrapUpdateStockEl) {
+        const syncImportStockOption = () => {
+            const isUpdate = importDuplicateModeEl.value === 'update';
+            wrapUpdateStockEl.classList.toggle('d-none', !isUpdate);
+            if (!isUpdate && chkUpdateStockEl) {
+                chkUpdateStockEl.checked = false;
+            }
+        };
+        importDuplicateModeEl.addEventListener('change', syncImportStockOption);
+        syncImportStockOption();
+    }
+
+    if (importProductsForm && btnSubmitImport) {
+        importProductsForm.addEventListener('submit', function () {
+            btnSubmitImport.disabled = true;
+            btnSubmitImport.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mengimpor...';
+        });
     }
 </script>
 @endpush

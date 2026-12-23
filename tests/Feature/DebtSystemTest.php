@@ -3747,6 +3747,210 @@ class DebtSystemTest extends TestCase
             ->assertSee('25000')
             ->assertSee('55000');
     }
+
+    public function test_product_excel_template_download_and_import_xlsx_and_csv(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+
+        // 1. Permission check: kasir cannot download template or import products
+        $this->actingAs($kasir)->get(route('products.import.template'))->assertStatus(403);
+        $this->actingAs($kasir)->post(route('products.import'), [])->assertStatus(403);
+
+        // 2. Products index displays Import Excel button & modal for admin
+        $this->actingAs($admin)->get(route('products.index'))
+            ->assertStatus(200)
+            ->assertSee('Import Excel')
+            ->assertSee('id="importProductsModal"', false)
+            ->assertSee(route('products.import.template'));
+
+        // 3. Download template .xlsx & verify it is a valid 2-sheet OpenXML workbook
+        $tplResponse = $this->actingAs($admin)->get(route('products.import.template'));
+        $tplResponse->assertStatus(200);
+        $tplZip = new \ZipArchive();
+        $this->assertTrue($tplZip->open($tplResponse->getFile()->getPathname()) === true);
+        $sheet1Xml = (string) $tplZip->getFromName('xl/worksheets/sheet1.xml');
+        $sheet2Xml = (string) $tplZip->getFromName('xl/worksheets/sheet2.xml');
+        $tplZip->close();
+        $this->assertStringContainsString('Nama Produk', $sheet1Xml);
+        $this->assertStringContainsString('Harga Jual', $sheet1Xml);
+        $this->assertStringContainsString('PETUNJUK PENGISIAN', $sheet2Xml);
+
+        // 4. Build an .xlsx file to import (1 explicit SKU, 1 auto-SKU, 1 invalid row)
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'imp_test_') . '.xlsx';
+        $excelExporter = app(\App\Services\ExcelExportService::class);
+        $excelExporter->buildXlsxFile($tmpXlsx, [[
+            'name' => 'Produk Import',
+            'title' => 'DATA PRODUK',
+            'subtitle' => 'Uji Import',
+            'headers' => ['SKU', 'Barcode', 'Nama Produk', 'Kategori', 'Satuan', 'Harga Beli (HPP)', 'Harga Jual', 'Stok', 'Stok Minimal', 'Tipe Diskon', 'Nilai Diskon', 'Status', 'Harga Reseller'],
+            'rows' => [
+                ['IMP-001', '8990001112223', 'Ikan Salmon Import', 'Kategori Baru Test', 'KilogramTest', 80000, 120000, 15, 3, 'nominal', 5000, 'Aktif', 110000],
+                ['', '', 'Udang Kupas Auto SKU', 'Kategori Baru Test', 'KilogramTest', 50000, 75000, 8.5, 2, 'persen', 10, 'Aktif', ''],
+                ['IMP-BAD', '', '', 'Kategori Baru Test', 'KilogramTest', 10000, 20000, 5, 1, 'nominal', 0, 'Aktif', ''],
+            ],
+        ]]);
+
+        $uploadedXlsx = new \Illuminate\Http\UploadedFile(
+            $tmpXlsx,
+            'produk-import.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            null,
+            true
+        );
+
+        $impRes = $this->actingAs($admin)->post(route('products.import'), [
+            'file' => $uploadedXlsx,
+            'duplicate_mode' => 'skip',
+            'auto_create_master' => '1',
+        ]);
+        $impRes->assertRedirect(route('products.index'));
+        $result = session('import_result');
+        $this->assertNotNull($result);
+        $this->assertEquals(2, $result['created']);
+        $this->assertEquals(1, $result['failed']);
+        $this->assertEquals(1, $result['created_categories']);
+        $this->assertEquals(1, $result['created_units']);
+
+        $salmon = Product::where('sku', 'IMP-001')->firstOrFail();
+        $this->assertEquals('Ikan Salmon Import', $salmon->name);
+        $this->assertEquals('8990001112223', $salmon->barcode);
+        $this->assertEquals(80000.0, (float) $salmon->cost_price);
+        $this->assertEquals(120000.0, (float) $salmon->selling_price);
+        $this->assertEquals(15.0, (float) $salmon->stock);
+        $this->assertEquals(5000.0, (float) $salmon->discount_value);
+        $this->assertEquals('fixed', $salmon->discount_type);
+        $this->assertEquals(110000.0, (float) ($salmon->member_prices['reseller'] ?? 0));
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $salmon->id,
+            'type' => 'initial',
+            'qty_in' => 15,
+        ]);
+
+        $autoProduct = Product::where('name', 'Udang Kupas Auto SKU')->firstOrFail();
+        $this->assertStringStartsWith('PRD-', $autoProduct->sku);
+        $this->assertEquals(8.5, (float) $autoProduct->stock);
+        $this->assertEquals('percentage', $autoProduct->discount_type);
+        $this->assertEquals(10.0, (float) $autoProduct->discount_value);
+
+        // 5. Re-import same SKU in skip mode => skipped
+        $uploadedSkip = new \Illuminate\Http\UploadedFile(
+            $tmpXlsx,
+            'produk-skip.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            null,
+            true
+        );
+        $this->actingAs($admin)->post(route('products.import'), [
+            'file' => $uploadedSkip,
+            'duplicate_mode' => 'skip',
+            'auto_create_master' => '1',
+        ])->assertRedirect(route('products.index'));
+        $this->assertEquals(1, session('import_result')['skipped']);
+
+        // 6. Import CSV (UTF-8 BOM + semicolon) in update mode WITH stock adjustment
+        $tmpCsv = tempnam(sys_get_temp_dir(), 'imp_csv_') . '.csv';
+        $csvContent = "\xEF\xBB\xBFSKU;Nama Produk;Kategori;Satuan;Harga Beli (HPP);Harga Jual;Stok;Status\n"
+            . "IMP-001;Ikan Salmon Premium;Kategori Baru Test;KilogramTest;Rp 85.000;Rp 135.000;20;Aktif\n";
+        file_put_contents($tmpCsv, $csvContent);
+
+        $uploadedCsv = new \Illuminate\Http\UploadedFile($tmpCsv, 'produk-update.csv', 'text/csv', null, true);
+        $this->actingAs($admin)->post(route('products.import'), [
+            'file' => $uploadedCsv,
+            'duplicate_mode' => 'update',
+            'auto_create_master' => '1',
+            'update_stock_on_existing' => '1',
+        ])->assertRedirect(route('products.index'));
+
+        $this->assertEquals(1, session('import_result')['updated']);
+        $salmon->refresh();
+        $this->assertEquals('Ikan Salmon Premium', $salmon->name);
+        $this->assertEquals(85000.0, (float) $salmon->cost_price);
+        $this->assertEquals(135000.0, (float) $salmon->selling_price);
+        $this->assertEquals(20.0, (float) $salmon->stock);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $salmon->id,
+            'type' => 'adjustment',
+            'qty_in' => 5,
+            'stock_after' => 20,
+        ]);
+
+        @unlink($tmpXlsx);
+        @unlink($tmpCsv);
+    }
+
+    public function test_product_excel_import_skips_numbers_export_summary_sheet(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+
+        // Simulate an Apple Numbers-exported .xlsx where sheet 1 is "Export Summary"
+        // and sheet 2 is "Template Produk"
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'imp_numbers_') . '.xlsx';
+        $excelExporter = app(\App\Services\ExcelExportService::class);
+        $excelExporter->buildXlsxFile($tmpXlsx, [
+            [
+                'name' => 'Export Summary',
+                'headers' => ['Numbers Sheet Name', 'Numbers Table Name', 'Excel Worksheet Name'],
+                'rows' => [
+                    ['Template Produk', 'Table 1', 'Template Produk'],
+                    ['Petunjuk & Referensi', 'Table 1', 'Petunjuk & Referensi'],
+                ],
+            ],
+            [
+                'name' => 'Template Produk',
+                'title' => 'TEMPLATE IMPORT DATA PRODUK',
+                'subtitle' => 'Hapus atau ubah 2 baris contoh di bawah sebelum mengunggah file ini',
+                'headers' => ['SKU', 'Barcode', 'Nama Produk', 'Kategori', 'Satuan', 'Harga Beli (HPP)', 'Harga Jual', 'Stok', 'Stok Minimal', 'Tipe Diskon', 'Nilai Diskon', 'Status'],
+                'rows' => [
+                    ['PRD-IMP-002', '8991234567891', 'Contoh Produk C', 'Balakutak', 'btl', 10000, 15000, 25, 5, 'nominal', 0, 'Aktif'],
+                    ['', '', 'Contoh Produk D (SKU Otomatis)', 'Balakutak', 'btl', 20000, 28000, 10, 3, 'persen', 5, 'Aktif'],
+                ],
+            ],
+            [
+                'name' => 'Petunjuk & Referensi',
+                'headers' => ['Kolom', 'Sifat', 'Keterangan'],
+                'rows' => [
+                    ['Nama Produk', 'WAJIB', 'Nama produk'],
+                ],
+            ],
+        ]);
+
+        $uploaded = new \Illuminate\Http\UploadedFile(
+            $tmpXlsx,
+            'template-from-numbers.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            null,
+            true
+        );
+
+        $this->actingAs($admin)->post(route('products.import'), [
+            'file' => $uploaded,
+            'duplicate_mode' => 'skip',
+            'auto_create_master' => '1',
+        ])->assertRedirect(route('products.index'));
+
+        $result = session('import_result');
+        $this->assertNotNull($result);
+        $this->assertEquals(2, $result['created']);
+        $this->assertEquals(0, $result['failed']);
+
+        $this->assertDatabaseHas('products', [
+            'sku' => 'PRD-IMP-002',
+            'barcode' => '8991234567891',
+            'name' => 'Contoh Produk C',
+            'selling_price' => 15000,
+            'stock' => 25,
+        ]);
+        $this->assertDatabaseHas('products', [
+            'name' => 'Contoh Produk D (SKU Otomatis)',
+            'selling_price' => 28000,
+            'stock' => 10,
+            'discount_type' => 'percentage',
+            'discount_value' => 5,
+        ]);
+
+        @unlink($tmpXlsx);
+    }
 }
 
 
