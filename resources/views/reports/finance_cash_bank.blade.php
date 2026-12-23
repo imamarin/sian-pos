@@ -173,8 +173,23 @@
                         <tr>
                             <td class="text-center">{{ $idx + 1 }}</td>
                             <td>
-                                <span class="badge {{ $badgeClass }} text-uppercase px-2 py-1 me-2 fw-bold">{{ $method->payment_method }}</span>
-                                <span class="fw-semibold">{{ ucfirst($method->payment_method) }}</span>
+                                <button
+                                    type="button"
+                                    class="btn btn-link p-0 text-start text-decoration-none d-inline-flex align-items-center d-print-none"
+                                    data-method="{{ $method->payment_method }}"
+                                    data-method-label="{{ strtoupper($method->payment_method) }}"
+                                    data-type-label="{{ $typeLabel }}"
+                                    onclick="openPaymentMethodModal(this)"
+                                    title="Klik untuk melihat detail transaksi metode {{ strtoupper($method->payment_method) }}"
+                                >
+                                    <span class="badge {{ $badgeClass }} text-uppercase px-2 py-1 me-2 fw-bold">{{ $method->payment_method }}</span>
+                                    <span class="fw-semibold text-primary text-decoration-underline">{{ ucfirst($method->payment_method) }}</span>
+                                    <i class="bi bi-box-arrow-up-right text-primary ms-1" style="font-size: 0.72rem;"></i>
+                                </button>
+                                <div class="d-none d-print-block">
+                                    <span class="badge {{ $badgeClass }} text-uppercase px-2 py-1 me-2 fw-bold">{{ $method->payment_method }}</span>
+                                    <span class="fw-semibold">{{ ucfirst($method->payment_method) }}</span>
+                                </div>
                             </td>
                             <td class="text-center text-muted small">{{ $typeLabel }}</td>
                             <td class="text-center">{{ number_format($method->total_transactions, 0, ',', '.') }} Transaksi</td>
@@ -281,4 +296,211 @@
         </table>
     </div>
 </div>
+
+<!-- Modal Detail Transaksi per Metode Pembayaran -->
+<div class="modal fade d-print-none" id="paymentMethodModal" tabindex="-1" aria-labelledby="paymentMethodModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="paymentMethodModalLabel">
+                        <i class="bi bi-wallet2 text-primary me-1"></i> Detail Transaksi Metode Pembayaran
+                    </h6>
+                    <small class="text-muted" id="paymentMethodModalSub">Rincian transaksi penjualan pada metode pembayaran terpilih</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-top mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 40px;" class="text-center">#</th>
+                                <th style="width: 185px;">Tanggal &amp; No. Nota</th>
+                                <th style="width: 180px;">Nama Customer</th>
+                                <th>Barang yang Dibeli</th>
+                                <th style="width: 120px;" class="text-center">Status</th>
+                                <th style="width: 150px;" class="text-end">Nominal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="paymentMethodModalBody">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr>
+                                <td colspan="5" class="text-end">TOTAL PENERIMAAN METODE INI:</td>
+                                <td class="text-end text-primary" id="paymentMethodModalTotal">Rp0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top py-2">
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@php
+    $canViewSalesFinance = auth()->user()->hasPermission('sales.view') || auth()->user()->hasPermission('pos.access');
+    $txByMethodPayload = [];
+
+    foreach (($transactionsByMethod ?? []) as $mKey => $entries) {
+        $txByMethodPayload[(string) $mKey] = collect($entries)->map(function ($entry) use ($canViewSalesFinance) {
+            $sale = $entry->sale;
+            $items = $sale->details->map(function ($d) {
+                $unit = $d->product?->unit?->short_name ?? $d->product?->unit?->name ?? 'pcs';
+                return [
+                    'name' => $d->product_name,
+                    'qty' => (float) $d->qty,
+                    'unit' => $unit,
+                    'price' => (float) $d->selling_price,
+                    'subtotal' => (float) $d->subtotal,
+                ];
+            })->values()->all();
+
+            return [
+                'id' => $sale->id,
+                'invoice_number' => $sale->invoice_number,
+                'date_label' => $sale->transaction_date ? $sale->transaction_date->translatedFormat('d M Y, H:i') : '-',
+                'sale_url' => $canViewSalesFinance ? route('sales.show', ['sale' => $sale->id], false) : null,
+                'cashier_name' => $sale->user?->name ?? 'Admin',
+                'customer_name' => $sale->customer?->name ?? 'Pelanggan Umum',
+                'customer_phone' => $sale->customer?->phone ?? '',
+                'customer_level' => $sale->customer?->member_level ? strtoupper($sale->customer->member_level) : '',
+                'payment_status' => strtolower((string) ($sale->payment_status ?? 'paid')),
+                'amount' => (float) $entry->amount,
+                'grand_total' => (float) $sale->grand_total,
+                'is_split' => (bool) $entry->is_split,
+                'split_note' => (string) ($entry->split_note ?? ''),
+                'items' => $items,
+            ];
+        })->values()->all();
+    }
+@endphp
+
+@push('scripts')
+<script>
+const financeTxByMethodMap = @json($txByMethodPayload);
+
+function escapeFinanceHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str ?? '';
+    return div.innerHTML;
+}
+
+function formatFinanceRupiah(val) {
+    return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(Number(val) || 0));
+}
+
+function formatFinanceQty(val) {
+    const num = Number(val) || 0;
+    if (Number.isInteger(num)) {
+        return new Intl.NumberFormat('id-ID').format(num);
+    }
+    return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(num);
+}
+
+function getFinancePaymentStatusBadge(status) {
+    if (status === 'paid') {
+        return '<span class="badge bg-success-subtle text-success border border-success-subtle">Lunas</span>';
+    }
+    if (status === 'partial') {
+        return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Sebagian</span>';
+    }
+    return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Belum Lunas</span>';
+}
+
+function openPaymentMethodModal(btn) {
+    const methodKey = btn.getAttribute('data-method');
+    const methodLabel = btn.getAttribute('data-method-label') || methodKey.toUpperCase();
+    const typeLabel = btn.getAttribute('data-type-label') || '';
+    const rows = financeTxByMethodMap[methodKey] || [];
+
+    document.getElementById('paymentMethodModalLabel').innerHTML =
+        `<i class="bi bi-wallet2 text-primary me-1"></i> Detail Transaksi — ${escapeFinanceHtml(methodLabel)}`;
+
+    const subParts = [`${rows.length} transaksi`];
+    if (typeLabel) subParts.push(typeLabel);
+    document.getElementById('paymentMethodModalSub').textContent = subParts.join(' • ');
+
+    const tbody = document.getElementById('paymentMethodModalBody');
+    const totalEl = document.getElementById('paymentMethodModalTotal');
+
+    if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">Tidak ada detail transaksi untuk metode pembayaran ini.</td></tr>';
+        totalEl.textContent = 'Rp0';
+    } else {
+        let grandTotal = 0;
+        tbody.innerHTML = rows.map((tx, idx) => {
+            grandTotal += Number(tx.amount) || 0;
+
+            const invoiceHtml = tx.sale_url
+                ? `<a href="${escapeFinanceHtml(tx.sale_url)}" class="fw-semibold font-monospace text-decoration-none">${escapeFinanceHtml(tx.invoice_number)}</a>`
+                : `<span class="fw-semibold font-monospace text-dark">${escapeFinanceHtml(tx.invoice_number)}</span>`;
+
+            const customerMeta = [];
+            if (tx.customer_level) {
+                customerMeta.push(`<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">${escapeFinanceHtml(tx.customer_level)}</span>`);
+            }
+            if (tx.customer_phone) {
+                customerMeta.push(`<span class="text-muted">${escapeFinanceHtml(tx.customer_phone)}</span>`);
+            }
+            const customerMetaHtml = customerMeta.length > 0
+                ? `<div class="mt-1 d-flex flex-wrap align-items-center gap-1" style="font-size: 0.72rem;">${customerMeta.join(' ')}</div>`
+                : '';
+
+            const itemsListHtml = (tx.items || []).map(item => `
+                <li class="mb-1">
+                    <span class="fw-semibold text-dark">${escapeFinanceHtml(item.name)}</span>
+                    <span class="text-muted">(${formatFinanceQty(item.qty)} ${escapeFinanceHtml(item.unit)} &times; ${formatFinanceRupiah(item.price)})</span>
+                    <span class="fw-semibold text-nowrap float-end ms-2">${formatFinanceRupiah(item.subtotal)}</span>
+                </li>
+            `).join('');
+
+            const splitBadgeHtml = tx.is_split
+                ? `<div class="mt-1"><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Split Payment</span></div>`
+                : '';
+
+            const nominalHtml = tx.is_split
+                ? `
+                    <div class="fw-bold text-primary text-nowrap">${formatFinanceRupiah(tx.amount)}</div>
+                    <div class="text-muted text-nowrap" style="font-size: 0.7rem;">Total Nota: ${formatFinanceRupiah(tx.grand_total)}</div>
+                    ${tx.split_note ? `<div class="text-muted" style="font-size: 0.68rem;">${escapeFinanceHtml(tx.split_note)}</div>` : ''}
+                `
+                : `<div class="fw-bold text-primary text-nowrap">${formatFinanceRupiah(tx.amount)}</div>`;
+
+            return `
+                <tr>
+                    <td class="text-center text-muted">${idx + 1}</td>
+                    <td>
+                        <div>${invoiceHtml}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-calendar3 me-1"></i>${escapeFinanceHtml(tx.date_label)}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-person me-1"></i>${escapeFinanceHtml(tx.cashier_name)}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-dark">${escapeFinanceHtml(tx.customer_name)}</div>
+                        ${customerMetaHtml}
+                    </td>
+                    <td>
+                        ${itemsListHtml ? `<ul class="list-unstyled mb-0 pe-1">${itemsListHtml}</ul>` : '<span class="text-muted">-</span>'}
+                    </td>
+                    <td class="text-center">
+                        ${getFinancePaymentStatusBadge(tx.payment_status)}
+                        ${splitBadgeHtml}
+                    </td>
+                    <td class="text-end">${nominalHtml}</td>
+                </tr>
+            `;
+        }).join('');
+
+        totalEl.textContent = formatFinanceRupiah(grandTotal);
+    }
+
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('paymentMethodModal'));
+    modal.show();
+}
+</script>
+@endpush
 @endsection

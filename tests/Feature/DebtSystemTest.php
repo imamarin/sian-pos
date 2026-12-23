@@ -3428,6 +3428,325 @@ class DebtSystemTest extends TestCase
             ->assertDontSee(route('reports.finance-cash-bank', $params))
             ->assertDontSee(route('suppliers.index'));
     }
+
+    public function test_sales_by_turnover_date_click_modal_displays_customer_items_and_amounts(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 45000, 'cost_price' => 25000]);
+
+        $customer = Customer::create([
+            'code' => 'CUST-OMSET-01',
+            'name' => 'Budi Omset Detail',
+            'phone' => '081299998888',
+            'member_level' => 'gold',
+            'status' => true,
+        ]);
+
+        // Checkout with registered customer
+        $res1 = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 45000,
+                'subtotal' => 90000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        $sale1 = Sale::findOrFail($res1->json('sale_id'));
+        $dateKey = $sale1->transaction_date->format('Y-m-d');
+
+        // Checkout walk-in (Pelanggan Umum) on the same date
+        $res2 = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 45000,
+                'subtotal' => 45000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 45000,
+            'payment_method' => 'qris',
+        ])->assertStatus(200);
+
+        $sale2 = Sale::findOrFail($res2->json('sale_id'));
+
+        // Verify ReportService returns sales_by_date keyed by date
+        $reportData = app(\App\Services\ReportService::class)->getSalesByTurnoverReport(
+            now()->startOfDay(),
+            now()->endOfDay()
+        );
+        $this->assertArrayHasKey('sales_by_date', $reportData);
+        $this->assertTrue($reportData['sales_by_date']->has($dateKey));
+        $this->assertCount(2, $reportData['sales_by_date'][$dateKey]);
+
+        // Verify page renders clickable date button, modal, and JSON payload with customer, items, and nominal
+        $response = $this->actingAs($admin)->get(route('reports.sales-by-turnover', [
+            'period' => 'today',
+            'start_date' => $dateKey,
+            'end_date' => $dateKey,
+        ]));
+
+        $response->assertStatus(200)
+            ->assertSee('openDailyTurnoverModal(this)', false)
+            ->assertSee('id="dailyTurnoverModal"', false)
+            ->assertSee('data-date="' . $dateKey . '"', false)
+            ->assertSee('Budi Omset Detail')
+            ->assertSee('Pelanggan Umum')
+            ->assertSee($product->name)
+            ->assertSee($sale1->invoice_number)
+            ->assertSee($sale2->invoice_number)
+            ->assertSee('90000')
+            ->assertSee('45000');
+    }
+
+    public function test_sales_by_customer_name_click_modal_displays_sale_details(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 30000, 'cost_price' => 15000]);
+
+        $customer = Customer::create([
+            'code' => 'CUST-DETAIL-01',
+            'name' => 'Siti Detail Belanja',
+            'phone' => '081377776666',
+            'member_level' => 'reseller',
+            'status' => true,
+        ]);
+
+        // 2 sales for registered customer + 1 walk-in sale
+        $res1 = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 30000,
+                'subtotal' => 60000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 60000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        $res2 = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 30000,
+                'subtotal' => 30000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 30000,
+            'payment_method' => 'transfer',
+        ])->assertStatus(200);
+
+        $sale1 = Sale::findOrFail($res1->json('sale_id'));
+        $sale2 = Sale::findOrFail($res2->json('sale_id'));
+        $today = now()->format('Y-m-d');
+
+        // Verify ReportService includes sales_by_customer keyed by customer_id and 'umum'
+        $reportData = app(\App\Services\ReportService::class)->getSalesByCustomerReport(
+            now()->startOfDay(),
+            now()->endOfDay()
+        );
+        $this->assertArrayHasKey('sales_by_customer', $reportData);
+        $this->assertTrue($reportData['sales_by_customer']->has((string) $customer->id));
+        $this->assertTrue($reportData['sales_by_customer']->has('umum'));
+        $this->assertCount(1, $reportData['sales_by_customer'][(string) $customer->id]);
+        $this->assertCount(1, $reportData['sales_by_customer']['umum']);
+
+        // Verify view renders clickable customer buttons, modal, and JSON payload with invoice/items/amounts
+        $response = $this->actingAs($admin)->get(route('reports.sales-by-customer', [
+            'period' => 'today',
+            'start_date' => $today,
+            'end_date' => $today,
+        ]));
+
+        $response->assertStatus(200)
+            ->assertSee('openCustomerSalesModal(this)', false)
+            ->assertSee('id="customerSalesModal"', false)
+            ->assertSee('data-customer-key="' . $customer->id . '"', false)
+            ->assertSee('data-customer-key="umum"', false)
+            ->assertSee('Siti Detail Belanja')
+            ->assertSee('Pelanggan Umum (Non-Member)')
+            ->assertSee($sale1->invoice_number)
+            ->assertSee($sale2->invoice_number)
+            ->assertSee($product->name)
+            ->assertSee('60000')
+            ->assertSee('30000');
+    }
+
+    public function test_sales_by_cashier_name_click_modal_displays_sale_details(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 25000, 'cost_price' => 12000]);
+
+        $customer = Customer::create([
+            'code' => 'CUST-KASIR-01',
+            'name' => 'Andi Pembeli Kasir',
+            'phone' => '081455554444',
+            'member_level' => 'regular',
+            'status' => true,
+        ]);
+
+        // Sale handled by kasir
+        $resKasir = $this->actingAs($kasir)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 25000,
+                'subtotal' => 50000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 50000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // Sale handled by admin
+        $resAdmin = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 25000,
+                'subtotal' => 25000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 25000,
+            'payment_method' => 'qris',
+        ])->assertStatus(200);
+
+        $saleKasir = Sale::findOrFail($resKasir->json('sale_id'));
+        $saleAdmin = Sale::findOrFail($resAdmin->json('sale_id'));
+        $today = now()->format('Y-m-d');
+
+        // Verify ReportService includes sales_by_cashier keyed by user_id
+        $reportData = app(\App\Services\ReportService::class)->getSalesByCashierReport(
+            now()->startOfDay(),
+            now()->endOfDay()
+        );
+        $this->assertArrayHasKey('sales_by_cashier', $reportData);
+        $this->assertTrue($reportData['sales_by_cashier']->has((string) $kasir->id));
+        $this->assertTrue($reportData['sales_by_cashier']->has((string) $admin->id));
+        $this->assertCount(1, $reportData['sales_by_cashier'][(string) $kasir->id]);
+        $this->assertCount(1, $reportData['sales_by_cashier'][(string) $admin->id]);
+
+        // Verify view renders clickable cashier buttons, modal, and JSON payload with customer/items/amounts
+        $response = $this->actingAs($admin)->get(route('reports.sales-by-cashier', [
+            'period' => 'today',
+            'start_date' => $today,
+            'end_date' => $today,
+        ]));
+
+        $response->assertStatus(200)
+            ->assertSee('openCashierSalesModal(this)', false)
+            ->assertSee('id="cashierSalesModal"', false)
+            ->assertSee('data-cashier-id="' . $kasir->id . '"', false)
+            ->assertSee('data-cashier-id="' . $admin->id . '"', false)
+            ->assertSee($kasir->name)
+            ->assertSee('Andi Pembeli Kasir')
+            ->assertSee('Pelanggan Umum')
+            ->assertSee($saleKasir->invoice_number)
+            ->assertSee($saleAdmin->invoice_number)
+            ->assertSee($product->name)
+            ->assertSee('50000')
+            ->assertSee('25000');
+    }
+
+    public function test_finance_cash_bank_payment_method_click_modal_displays_transaction_details(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 50, 'selling_price' => 40000, 'cost_price' => 20000]);
+
+        $customer = Customer::create([
+            'code' => 'CUST-FIN-01',
+            'name' => 'Rina Pembayar Split',
+            'phone' => '081511112222',
+            'member_level' => 'regular',
+            'status' => true,
+        ]);
+
+        // 1. Single cash sale (40k)
+        $resCash = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 40000,
+                'subtotal' => 40000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 40000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        // 2. Split sale (25k cash + 55k qris = 80k)
+        $resSplit = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 40000,
+                'subtotal' => 80000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 80000,
+            'payment_method' => 'split',
+            'split_payments' => [
+                ['method' => 'cash', 'amount' => 25000],
+                ['method' => 'qris', 'amount' => 55000],
+            ],
+        ])->assertStatus(200);
+
+        $saleCash = Sale::findOrFail($resCash->json('sale_id'));
+        $saleSplit = Sale::findOrFail($resSplit->json('sale_id'));
+        $today = now()->format('Y-m-d');
+
+        // Verify ReportService returns transactions_by_method matching split breakdown
+        $reportData = app(\App\Services\ReportService::class)->getCashAndBankFinanceReport(
+            now()->startOfDay(),
+            now()->endOfDay()
+        );
+        $this->assertArrayHasKey('transactions_by_method', $reportData);
+        $this->assertCount(2, $reportData['transactions_by_method']['cash']);
+        $this->assertCount(1, $reportData['transactions_by_method']['qris']);
+        $this->assertEquals(65000.0, collect($reportData['transactions_by_method']['cash'])->sum('amount'));
+        $this->assertEquals(55000.0, collect($reportData['transactions_by_method']['qris'])->sum('amount'));
+
+        // Verify view renders clickable method button, modal, and JSON payload
+        $response = $this->actingAs($admin)->get(route('reports.finance-cash-bank', [
+            'period' => 'today',
+            'start_date' => $today,
+            'end_date' => $today,
+        ]));
+
+        $response->assertStatus(200)
+            ->assertSee('openPaymentMethodModal(this)', false)
+            ->assertSee('id="paymentMethodModal"', false)
+            ->assertSee('data-method="cash"', false)
+            ->assertSee('data-method="qris"', false)
+            ->assertSee($saleCash->invoice_number)
+            ->assertSee($saleSplit->invoice_number)
+            ->assertSee('Rina Pembayar Split')
+            ->assertSee('Pelanggan Umum')
+            ->assertSee($product->name)
+            ->assertSee('25000')
+            ->assertSee('55000');
+    }
 }
 
 

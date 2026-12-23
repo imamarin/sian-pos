@@ -162,8 +162,24 @@
                         <tr>
                             <td class="text-center">{{ $idx + 1 }}</td>
                             <td>
-                                <div class="fw-bold text-dark">{{ $c->cashier_name }}</div>
-                                <small class="text-muted font-monospace">{{ '@' . $c->cashier_username }}</small>
+                                <button
+                                    type="button"
+                                    class="btn btn-link p-0 text-start text-decoration-none fw-bold text-primary d-print-none"
+                                    data-cashier-id="{{ (string) $c->user_id }}"
+                                    data-cashier-name="{{ $c->cashier_name }}"
+                                    data-cashier-username="{{ $c->cashier_username }}"
+                                    data-cashier-role="{{ $c->cashier_role }}"
+                                    onclick="openCashierSalesModal(this)"
+                                    title="Klik untuk melihat detail penjualan {{ $c->cashier_name }}"
+                                >
+                                    <span class="text-decoration-underline">{{ $c->cashier_name }}</span>
+                                    <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.72rem;"></i>
+                                    <div class="small text-muted font-monospace fw-normal">{{ '@' . $c->cashier_username }}</div>
+                                </button>
+                                <div class="d-none d-print-block">
+                                    <div class="fw-bold text-dark">{{ $c->cashier_name }}</div>
+                                    <small class="text-muted font-monospace">{{ '@' . $c->cashier_username }}</small>
+                                </div>
                             </td>
                             <td class="text-center">
                                 <span class="badge bg-light text-dark border">{{ $c->cashier_role }}</span>
@@ -229,4 +245,240 @@
         </table>
     </div>
 </div>
+
+<!-- Modal Detail Penjualan per Kasir -->
+<div class="modal fade d-print-none" id="cashierSalesModal" tabindex="-1" aria-labelledby="cashierSalesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="cashierSalesModalLabel">
+                        <i class="bi bi-person-badge text-primary me-1"></i> Detail Penjualan Kasir
+                    </h6>
+                    <small class="text-muted" id="cashierSalesModalSub">Rincian transaksi penjualan yang dilayani kasir pada periode terpilih</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-top mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 40px;" class="text-center">#</th>
+                                <th style="width: 185px;">Tanggal &amp; No. Nota</th>
+                                <th style="width: 180px;">Nama Customer</th>
+                                <th>Barang yang Dibeli</th>
+                                <th style="width: 130px;" class="text-center">Metode / Status</th>
+                                <th style="width: 145px;" class="text-end">Nominal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cashierSalesModalBody">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr>
+                                <td colspan="5" class="text-end">TOTAL OMSET BERSIH KASIR:</td>
+                                <td class="text-end text-primary" id="cashierSalesModalTotal">Rp0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top py-2">
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@php
+    $canViewSalesCashier = auth()->user()->hasPermission('sales.view') || auth()->user()->hasPermission('pos.access');
+    $salesByCashierPayload = [];
+
+    foreach (($salesByCashier ?? []) as $uKey => $saleList) {
+        $salesByCashierPayload[(string) $uKey] = collect($saleList)->map(function ($sale) use ($canViewSalesCashier) {
+            $returnedAmount = (float) $sale->returns->where('refund_method', '!=', 'none')->sum('total_refund');
+            $grossTotal = (float) $sale->grand_total;
+            $netTotal = max(0.0, $grossTotal - $returnedAmount);
+
+            $items = $sale->details->map(function ($d) {
+                $unit = $d->product?->unit?->short_name ?? $d->product?->unit?->name ?? 'pcs';
+                return [
+                    'name' => $d->product_name,
+                    'qty' => (float) $d->qty,
+                    'unit' => $unit,
+                    'price' => (float) $d->selling_price,
+                    'discount' => (float) $d->discount_amount,
+                    'subtotal' => (float) $d->subtotal,
+                ];
+            })->values()->all();
+
+            return [
+                'id' => $sale->id,
+                'invoice_number' => $sale->invoice_number,
+                'date_label' => $sale->transaction_date ? $sale->transaction_date->translatedFormat('d M Y, H:i') : '-',
+                'sale_url' => $canViewSalesCashier ? route('sales.show', ['sale' => $sale->id], false) : null,
+                'customer_name' => $sale->customer?->name ?? 'Pelanggan Umum',
+                'customer_phone' => $sale->customer?->phone ?? '',
+                'customer_level' => $sale->customer?->member_level ? strtoupper($sale->customer->member_level) : '',
+                'payment_method' => strtoupper((string) ($sale->payment_method ?? 'cash')),
+                'payment_status' => strtolower((string) ($sale->payment_status ?? 'paid')),
+                'discount_amount' => (float) $sale->discount_amount,
+                'voucher_code' => $sale->voucher_code ?? '',
+                'voucher_discount' => (float) $sale->voucher_discount,
+                'shipping_cost' => (float) $sale->shipping_cost,
+                'tax_amount' => (float) $sale->tax_amount,
+                'gross_total' => $grossTotal,
+                'returned_amount' => $returnedAmount,
+                'net_total' => $netTotal,
+                'items' => $items,
+            ];
+        })->values()->all();
+    }
+@endphp
+
+@push('scripts')
+<script>
+const cashierSalesMap = @json($salesByCashierPayload);
+
+function escapeCashierReportHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str ?? '';
+    return div.innerHTML;
+}
+
+function formatCashierReportRupiah(val) {
+    return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(Number(val) || 0));
+}
+
+function formatCashierReportQty(val) {
+    const num = Number(val) || 0;
+    if (Number.isInteger(num)) {
+        return new Intl.NumberFormat('id-ID').format(num);
+    }
+    return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(num);
+}
+
+function getCashierReportPaymentStatusBadge(status) {
+    if (status === 'paid') {
+        return '<span class="badge bg-success-subtle text-success border border-success-subtle">Lunas</span>';
+    }
+    if (status === 'partial') {
+        return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Sebagian</span>';
+    }
+    return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Belum Lunas</span>';
+}
+
+function openCashierSalesModal(btn) {
+    const cashierId = btn.getAttribute('data-cashier-id');
+    const cashierName = btn.getAttribute('data-cashier-name') || 'Kasir';
+    const cashierUsername = btn.getAttribute('data-cashier-username') || '';
+    const cashierRole = btn.getAttribute('data-cashier-role') || '';
+    const rows = cashierSalesMap[cashierId] || [];
+
+    document.getElementById('cashierSalesModalLabel').innerHTML =
+        `<i class="bi bi-person-badge text-primary me-1"></i> Detail Penjualan — ${escapeCashierReportHtml(cashierName)}`;
+
+    const subParts = [`${rows.length} transaksi selesai`];
+    if (cashierRole) subParts.push(`Role: ${cashierRole}`);
+    if (cashierUsername && cashierUsername !== '-') subParts.push(`@${cashierUsername}`);
+    document.getElementById('cashierSalesModalSub').textContent = subParts.join(' • ');
+
+    const tbody = document.getElementById('cashierSalesModalBody');
+    const totalEl = document.getElementById('cashierSalesModalTotal');
+
+    if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">Tidak ada detail transaksi untuk kasir ini pada periode terpilih.</td></tr>';
+        totalEl.textContent = 'Rp0';
+    } else {
+        let grandTotal = 0;
+        tbody.innerHTML = rows.map((sale, idx) => {
+            grandTotal += Number(sale.net_total) || 0;
+
+            const invoiceHtml = sale.sale_url
+                ? `<a href="${escapeCashierReportHtml(sale.sale_url)}" class="fw-semibold font-monospace text-decoration-none">${escapeCashierReportHtml(sale.invoice_number)}</a>`
+                : `<span class="fw-semibold font-monospace text-dark">${escapeCashierReportHtml(sale.invoice_number)}</span>`;
+
+            const customerMeta = [];
+            if (sale.customer_level) {
+                customerMeta.push(`<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">${escapeCashierReportHtml(sale.customer_level)}</span>`);
+            }
+            if (sale.customer_phone) {
+                customerMeta.push(`<span class="text-muted">${escapeCashierReportHtml(sale.customer_phone)}</span>`);
+            }
+            const customerMetaHtml = customerMeta.length > 0
+                ? `<div class="mt-1 d-flex flex-wrap align-items-center gap-1" style="font-size: 0.72rem;">${customerMeta.join(' ')}</div>`
+                : '';
+
+            const itemsListHtml = (sale.items || []).map(item => {
+                const discText = item.discount > 0
+                    ? ` <span class="text-danger">(diskon -${formatCashierReportRupiah(item.discount)})</span>`
+                    : '';
+                return `
+                    <li class="mb-1">
+                        <span class="fw-semibold text-dark">${escapeCashierReportHtml(item.name)}</span>
+                        <span class="text-muted">(${formatCashierReportQty(item.qty)} ${escapeCashierReportHtml(item.unit)} &times; ${formatCashierReportRupiah(item.price)})</span>${discText}
+                        <span class="fw-semibold text-nowrap float-end ms-2">${formatCashierReportRupiah(item.subtotal)}</span>
+                    </li>
+                `;
+            }).join('');
+
+            const extras = [];
+            if (sale.discount_amount > 0) {
+                extras.push(`<span class="text-danger">Diskon Nota: -${formatCashierReportRupiah(sale.discount_amount)}</span>`);
+            }
+            if (sale.voucher_discount > 0) {
+                const vCode = sale.voucher_code ? ` (${escapeCashierReportHtml(sale.voucher_code)})` : '';
+                extras.push(`<span class="text-success">Voucher${vCode}: -${formatCashierReportRupiah(sale.voucher_discount)}</span>`);
+            }
+            if (sale.shipping_cost > 0) {
+                extras.push(`<span class="text-info">Ongkir: +${formatCashierReportRupiah(sale.shipping_cost)}</span>`);
+            }
+            if (sale.tax_amount > 0) {
+                extras.push(`<span class="text-muted">PPN: ${formatCashierReportRupiah(sale.tax_amount)}</span>`);
+            }
+            const extrasHtml = extras.length > 0
+                ? `<div class="mt-1 pt-1 border-top d-flex flex-wrap gap-2" style="font-size: 0.72rem;">${extras.join(' &bull; ')}</div>`
+                : '';
+
+            const nominalHtml = sale.returned_amount > 0
+                ? `
+                    <div class="fw-bold text-primary text-nowrap">${formatCashierReportRupiah(sale.net_total)}</div>
+                    <div class="text-muted text-decoration-line-through text-nowrap" style="font-size: 0.72rem;">${formatCashierReportRupiah(sale.gross_total)}</div>
+                    <div class="text-danger text-nowrap" style="font-size: 0.72rem;">Retur -${formatCashierReportRupiah(sale.returned_amount)}</div>
+                `
+                : `<div class="fw-bold text-primary text-nowrap">${formatCashierReportRupiah(sale.net_total)}</div>`;
+
+            return `
+                <tr>
+                    <td class="text-center text-muted">${idx + 1}</td>
+                    <td>
+                        <div>${invoiceHtml}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-calendar3 me-1"></i>${escapeCashierReportHtml(sale.date_label)}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-dark">${escapeCashierReportHtml(sale.customer_name)}</div>
+                        ${customerMetaHtml}
+                    </td>
+                    <td>
+                        ${itemsListHtml ? `<ul class="list-unstyled mb-0 pe-1">${itemsListHtml}</ul>` : '<span class="text-muted">-</span>'}
+                        ${extrasHtml}
+                    </td>
+                    <td class="text-center">
+                        <div><span class="badge bg-light text-dark border">${escapeCashierReportHtml(sale.payment_method)}</span></div>
+                        <div class="mt-1">${getCashierReportPaymentStatusBadge(sale.payment_status)}</div>
+                    </td>
+                    <td class="text-end">${nominalHtml}</td>
+                </tr>
+            `;
+        }).join('');
+
+        totalEl.textContent = formatCashierReportRupiah(grandTotal);
+    }
+
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('cashierSalesModal'));
+    modal.show();
+}
+</script>
+@endpush
 @endsection

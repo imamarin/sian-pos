@@ -353,13 +353,35 @@
                 </thead>
                 <tbody>
                     @forelse($customers as $idx => $c)
+                        @php
+                            $custKey = $c->customer_id ? (string) $c->customer_id : 'umum';
+                        @endphp
                         <tr>
                             <td class="text-center">{{ $idx + 1 }}</td>
                             <td>
-                                <div class="fw-bold text-dark">{{ $c->customer_name }}</div>
-                                @if($c->is_member)
-                                    <small class="text-muted font-monospace">ID: {{ $c->customer_code }}</small>
-                                @endif
+                                <button
+                                    type="button"
+                                    class="btn btn-link p-0 text-start text-decoration-none fw-bold text-primary d-print-none"
+                                    data-customer-key="{{ $custKey }}"
+                                    data-customer-name="{{ $c->customer_name }}"
+                                    data-customer-code="{{ $c->is_member ? $c->customer_code : '' }}"
+                                    data-customer-phone="{{ $c->customer_phone !== '-' ? $c->customer_phone : '' }}"
+                                    data-customer-level="{{ $c->member_level_name ?? ($c->is_member ? 'Member' : 'Umum') }}"
+                                    onclick="openCustomerSalesModal(this)"
+                                    title="Klik untuk melihat detail penjualan {{ $c->customer_name }}"
+                                >
+                                    <span class="text-decoration-underline">{{ $c->customer_name }}</span>
+                                    <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.72rem;"></i>
+                                    @if($c->is_member)
+                                        <div class="small text-muted font-monospace fw-normal">ID: {{ $c->customer_code }}</div>
+                                    @endif
+                                </button>
+                                <div class="d-none d-print-block">
+                                    <div class="fw-bold text-dark">{{ $c->customer_name }}</div>
+                                    @if($c->is_member)
+                                        <small class="text-muted font-monospace">ID: {{ $c->customer_code }}</small>
+                                    @endif
+                                </div>
                             </td>
                             <td>{{ $c->customer_phone }}</td>
                             <td class="text-center">
@@ -409,10 +431,227 @@
         </table>
     </div>
 </div>
+
+<!-- Modal Detail Penjualan per Customer -->
+<div class="modal fade d-print-none" id="customerSalesModal" tabindex="-1" aria-labelledby="customerSalesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="customerSalesModalLabel">
+                        <i class="bi bi-person-lines-fill text-primary me-1"></i> Detail Penjualan Pelanggan
+                    </h6>
+                    <small class="text-muted" id="customerSalesModalSub">Rincian transaksi penjualan pelanggan pada periode terpilih</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-top mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 40px;" class="text-center">#</th>
+                                <th style="width: 190px;">Tanggal &amp; No. Nota</th>
+                                <th>Barang yang Dibeli</th>
+                                <th style="width: 130px;" class="text-center">Metode / Status</th>
+                                <th style="width: 145px;" class="text-end">Nominal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customerSalesModalBody">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr>
+                                <td colspan="4" class="text-end">TOTAL BELANJA BERSIH PELANGGAN:</td>
+                                <td class="text-end text-primary" id="customerSalesModalTotal">Rp0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top py-2">
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@php
+    $canViewSalesCustomer = auth()->user()->hasPermission('sales.view') || auth()->user()->hasPermission('pos.access');
+    $salesByCustomerPayload = [];
+
+    foreach (($salesByCustomer ?? []) as $cKey => $saleList) {
+        $salesByCustomerPayload[(string) $cKey] = collect($saleList)->map(function ($sale) use ($canViewSalesCustomer) {
+            $returnedAmount = (float) $sale->returns->where('refund_method', '!=', 'none')->sum('total_refund');
+            $grossTotal = (float) $sale->grand_total;
+            $netTotal = max(0.0, $grossTotal - $returnedAmount);
+
+            $items = $sale->details->map(function ($d) {
+                $unit = $d->product?->unit?->short_name ?? $d->product?->unit?->name ?? 'pcs';
+                return [
+                    'name' => $d->product_name,
+                    'qty' => (float) $d->qty,
+                    'unit' => $unit,
+                    'price' => (float) $d->selling_price,
+                    'discount' => (float) $d->discount_amount,
+                    'subtotal' => (float) $d->subtotal,
+                ];
+            })->values()->all();
+
+            return [
+                'id' => $sale->id,
+                'invoice_number' => $sale->invoice_number,
+                'date_label' => $sale->transaction_date ? $sale->transaction_date->translatedFormat('d M Y, H:i') : '-',
+                'sale_url' => $canViewSalesCustomer ? route('sales.show', ['sale' => $sale->id], false) : null,
+                'cashier_name' => $sale->user?->name ?? 'Admin',
+                'payment_method' => strtoupper((string) ($sale->payment_method ?? 'cash')),
+                'payment_status' => strtolower((string) ($sale->payment_status ?? 'paid')),
+                'discount_amount' => (float) $sale->discount_amount,
+                'voucher_code' => $sale->voucher_code ?? '',
+                'voucher_discount' => (float) $sale->voucher_discount,
+                'shipping_cost' => (float) $sale->shipping_cost,
+                'tax_amount' => (float) $sale->tax_amount,
+                'gross_total' => $grossTotal,
+                'returned_amount' => $returnedAmount,
+                'net_total' => $netTotal,
+                'items' => $items,
+            ];
+        })->values()->all();
+    }
+@endphp
 @endsection
 
 @push('scripts')
 <script>
+const customerSalesMap = @json($salesByCustomerPayload);
+
+function escapeCustReportHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str ?? '';
+    return div.innerHTML;
+}
+
+function formatCustReportRupiah(val) {
+    return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(Number(val) || 0));
+}
+
+function formatCustReportQty(val) {
+    const num = Number(val) || 0;
+    if (Number.isInteger(num)) {
+        return new Intl.NumberFormat('id-ID').format(num);
+    }
+    return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(num);
+}
+
+function getCustReportPaymentStatusBadge(status) {
+    if (status === 'paid') {
+        return '<span class="badge bg-success-subtle text-success border border-success-subtle">Lunas</span>';
+    }
+    if (status === 'partial') {
+        return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Sebagian</span>';
+    }
+    return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Belum Lunas</span>';
+}
+
+function openCustomerSalesModal(btn) {
+    const custKey = btn.getAttribute('data-customer-key');
+    const custName = btn.getAttribute('data-customer-name') || 'Pelanggan';
+    const custCode = btn.getAttribute('data-customer-code') || '';
+    const custPhone = btn.getAttribute('data-customer-phone') || '';
+    const custLevel = btn.getAttribute('data-customer-level') || '';
+    const rows = customerSalesMap[custKey] || [];
+
+    document.getElementById('customerSalesModalLabel').innerHTML =
+        `<i class="bi bi-person-lines-fill text-primary me-1"></i> Detail Penjualan — ${escapeCustReportHtml(custName)}`;
+
+    const subParts = [`${rows.length} transaksi selesai`];
+    if (custLevel) subParts.push(`Level: ${custLevel}`);
+    if (custCode) subParts.push(`ID: ${custCode}`);
+    if (custPhone) subParts.push(`HP: ${custPhone}`);
+    document.getElementById('customerSalesModalSub').textContent = subParts.join(' • ');
+
+    const tbody = document.getElementById('customerSalesModalBody');
+    const totalEl = document.getElementById('customerSalesModalTotal');
+
+    if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Tidak ada detail transaksi untuk pelanggan ini pada periode terpilih.</td></tr>';
+        totalEl.textContent = 'Rp0';
+    } else {
+        let grandTotal = 0;
+        tbody.innerHTML = rows.map((sale, idx) => {
+            grandTotal += Number(sale.net_total) || 0;
+
+            const invoiceHtml = sale.sale_url
+                ? `<a href="${escapeCustReportHtml(sale.sale_url)}" class="fw-semibold font-monospace text-decoration-none">${escapeCustReportHtml(sale.invoice_number)}</a>`
+                : `<span class="fw-semibold font-monospace text-dark">${escapeCustReportHtml(sale.invoice_number)}</span>`;
+
+            const itemsListHtml = (sale.items || []).map(item => {
+                const discText = item.discount > 0
+                    ? ` <span class="text-danger">(diskon -${formatCustReportRupiah(item.discount)})</span>`
+                    : '';
+                return `
+                    <li class="mb-1">
+                        <span class="fw-semibold text-dark">${escapeCustReportHtml(item.name)}</span>
+                        <span class="text-muted">(${formatCustReportQty(item.qty)} ${escapeCustReportHtml(item.unit)} &times; ${formatCustReportRupiah(item.price)})</span>${discText}
+                        <span class="fw-semibold text-nowrap float-end ms-2">${formatCustReportRupiah(item.subtotal)}</span>
+                    </li>
+                `;
+            }).join('');
+
+            const extras = [];
+            if (sale.discount_amount > 0) {
+                extras.push(`<span class="text-danger">Diskon Nota: -${formatCustReportRupiah(sale.discount_amount)}</span>`);
+            }
+            if (sale.voucher_discount > 0) {
+                const vCode = sale.voucher_code ? ` (${escapeCustReportHtml(sale.voucher_code)})` : '';
+                extras.push(`<span class="text-success">Voucher${vCode}: -${formatCustReportRupiah(sale.voucher_discount)}</span>`);
+            }
+            if (sale.shipping_cost > 0) {
+                extras.push(`<span class="text-info">Ongkir: +${formatCustReportRupiah(sale.shipping_cost)}</span>`);
+            }
+            if (sale.tax_amount > 0) {
+                extras.push(`<span class="text-muted">PPN: ${formatCustReportRupiah(sale.tax_amount)}</span>`);
+            }
+            const extrasHtml = extras.length > 0
+                ? `<div class="mt-1 pt-1 border-top d-flex flex-wrap gap-2" style="font-size: 0.72rem;">${extras.join(' &bull; ')}</div>`
+                : '';
+
+            const nominalHtml = sale.returned_amount > 0
+                ? `
+                    <div class="fw-bold text-primary text-nowrap">${formatCustReportRupiah(sale.net_total)}</div>
+                    <div class="text-muted text-decoration-line-through text-nowrap" style="font-size: 0.72rem;">${formatCustReportRupiah(sale.gross_total)}</div>
+                    <div class="text-danger text-nowrap" style="font-size: 0.72rem;">Retur -${formatCustReportRupiah(sale.returned_amount)}</div>
+                `
+                : `<div class="fw-bold text-primary text-nowrap">${formatCustReportRupiah(sale.net_total)}</div>`;
+
+            return `
+                <tr>
+                    <td class="text-center text-muted">${idx + 1}</td>
+                    <td>
+                        <div>${invoiceHtml}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-calendar3 me-1"></i>${escapeCustReportHtml(sale.date_label)}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-person me-1"></i>${escapeCustReportHtml(sale.cashier_name)}</div>
+                    </td>
+                    <td>
+                        ${itemsListHtml ? `<ul class="list-unstyled mb-0 pe-1">${itemsListHtml}</ul>` : '<span class="text-muted">-</span>'}
+                        ${extrasHtml}
+                    </td>
+                    <td class="text-center">
+                        <div><span class="badge bg-light text-dark border">${escapeCustReportHtml(sale.payment_method)}</span></div>
+                        <div class="mt-1">${getCustReportPaymentStatusBadge(sale.payment_status)}</div>
+                    </td>
+                    <td class="text-end">${nominalHtml}</td>
+                </tr>
+            `;
+        }).join('');
+
+        totalEl.textContent = formatCustReportRupiah(grandTotal);
+    }
+
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('customerSalesModal'));
+    modal.show();
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     const searchInput = document.getElementById('customerSearchLiveInput');
     const optionsList = document.getElementById('customerListItems');

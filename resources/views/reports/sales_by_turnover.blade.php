@@ -156,8 +156,22 @@
                         <tr>
                             <td class="text-center">{{ $idx + 1 }}</td>
                             <td class="fw-bold text-dark">
-                                {{ $tDate->translatedFormat('d F Y') }}
-                                <div class="small text-muted fw-normal">({{ $tDate->translatedFormat('l') }})</div>
+                                <button
+                                    type="button"
+                                    class="btn btn-link p-0 text-start text-decoration-none fw-bold text-primary d-print-none"
+                                    data-date="{{ $t->date }}"
+                                    data-date-label="{{ $tDate->translatedFormat('d F Y') }}"
+                                    onclick="openDailyTurnoverModal(this)"
+                                    title="Klik untuk melihat detail transaksi tanggal {{ $tDate->translatedFormat('d F Y') }}"
+                                >
+                                    <span class="text-decoration-underline">{{ $tDate->translatedFormat('d F Y') }}</span>
+                                    <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.72rem;"></i>
+                                    <div class="small text-muted fw-normal">({{ $tDate->translatedFormat('l') }})</div>
+                                </button>
+                                <div class="d-none d-print-block">
+                                    {{ $tDate->translatedFormat('d F Y') }}
+                                    <div class="small text-muted fw-normal">({{ $tDate->translatedFormat('l') }})</div>
+                                </div>
                             </td>
                             <td class="text-center fw-semibold">{{ $t->total_transactions }} Nota</td>
                             <td class="text-end">Rp {{ number_format($t->total_subtotal, 0, ',', '.') }}</td>
@@ -209,4 +223,239 @@
         </table>
     </div>
 </div>
+
+<!-- Modal Detail Penjualan per Tanggal -->
+<div class="modal fade d-print-none" id="dailyTurnoverModal" tabindex="-1" aria-labelledby="dailyTurnoverModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="dailyTurnoverModalLabel">
+                        <i class="bi bi-receipt-cutoff text-primary me-1"></i> Detail Penjualan
+                    </h6>
+                    <small class="text-muted" id="dailyTurnoverModalSub">Rincian pelanggan, barang yang dibeli, dan nominal transaksi pada tanggal terpilih</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-top mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 40px;" class="text-center">#</th>
+                                <th style="width: 170px;">No. Nota &amp; Jam</th>
+                                <th style="width: 185px;">Nama Customer</th>
+                                <th>Barang yang Dibeli</th>
+                                <th style="width: 130px;" class="text-center">Metode / Status</th>
+                                <th style="width: 145px;" class="text-end">Nominal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dailyTurnoverModalBody">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr>
+                                <td colspan="5" class="text-end">TOTAL NOMINAL TANGGAL INI:</td>
+                                <td class="text-end text-primary" id="dailyTurnoverModalTotal">Rp0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top py-2">
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@php
+    $canViewSales = auth()->user()->hasPermission('sales.view') || auth()->user()->hasPermission('pos.access');
+    $salesByDatePayload = [];
+
+    foreach (($salesByDate ?? []) as $dKey => $saleList) {
+        $salesByDatePayload[$dKey] = collect($saleList)->map(function ($sale) use ($canViewSales) {
+            $returnedAmount = (float) $sale->returns->where('refund_method', '!=', 'none')->sum('total_refund');
+            $grossTotal = (float) $sale->grand_total;
+            $netTotal = max(0.0, $grossTotal - $returnedAmount);
+
+            $paymentMethod = strtoupper((string) ($sale->payment_method ?? 'cash'));
+            $paymentStatus = strtolower((string) ($sale->payment_status ?? 'paid'));
+
+            $items = $sale->details->map(function ($d) {
+                $unit = $d->product?->unit?->short_name ?? $d->product?->unit?->name ?? 'pcs';
+                return [
+                    'name' => $d->product_name,
+                    'qty' => (float) $d->qty,
+                    'unit' => $unit,
+                    'price' => (float) $d->selling_price,
+                    'discount' => (float) $d->discount_amount,
+                    'subtotal' => (float) $d->subtotal,
+                ];
+            })->values()->all();
+
+            return [
+                'id' => $sale->id,
+                'invoice_number' => $sale->invoice_number,
+                'time' => $sale->transaction_date ? $sale->transaction_date->format('H:i') : '-',
+                'sale_url' => $canViewSales ? route('sales.show', ['sale' => $sale->id], false) : null,
+                'cashier_name' => $sale->user?->name ?? 'Admin',
+                'customer_name' => $sale->customer?->name ?? 'Pelanggan Umum',
+                'customer_phone' => $sale->customer?->phone ?? '',
+                'customer_level' => $sale->customer?->member_level ? strtoupper($sale->customer->member_level) : '',
+                'payment_method' => $paymentMethod,
+                'payment_status' => $paymentStatus,
+                'discount_amount' => (float) $sale->discount_amount,
+                'voucher_code' => $sale->voucher_code ?? '',
+                'voucher_discount' => (float) $sale->voucher_discount,
+                'shipping_cost' => (float) $sale->shipping_cost,
+                'tax_amount' => (float) $sale->tax_amount,
+                'gross_total' => $grossTotal,
+                'returned_amount' => $returnedAmount,
+                'net_total' => $netTotal,
+                'items' => $items,
+            ];
+        })->values()->all();
+    }
+@endphp
+
+@push('scripts')
+<script>
+    const dailyTurnoverMap = @json($salesByDatePayload);
+
+    function escapeTurnoverHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str ?? '';
+        return div.innerHTML;
+    }
+
+    function formatTurnoverRupiah(val) {
+        return 'Rp' + new Intl.NumberFormat('id-ID').format(Math.round(Number(val) || 0));
+    }
+
+    function formatTurnoverQty(val) {
+        const num = Number(val) || 0;
+        if (Number.isInteger(num)) {
+            return new Intl.NumberFormat('id-ID').format(num);
+        }
+        return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(num);
+    }
+
+    function getTurnoverPaymentStatusBadge(status) {
+        if (status === 'paid') {
+            return '<span class="badge bg-success-subtle text-success border border-success-subtle">Lunas</span>';
+        }
+        if (status === 'partial') {
+            return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Sebagian</span>';
+        }
+        return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Belum Lunas</span>';
+    }
+
+    function openDailyTurnoverModal(btn) {
+        const dateKey = btn.getAttribute('data-date');
+        const dateLabel = btn.getAttribute('data-date-label') || dateKey;
+        const rows = dailyTurnoverMap[dateKey] || [];
+
+        document.getElementById('dailyTurnoverModalLabel').innerHTML =
+            `<i class="bi bi-receipt-cutoff text-primary me-1"></i> Detail Penjualan — ${escapeTurnoverHtml(dateLabel)}`;
+        document.getElementById('dailyTurnoverModalSub').textContent =
+            `${rows.length} transaksi selesai pada tanggal ${dateLabel}`;
+
+        const tbody = document.getElementById('dailyTurnoverModalBody');
+        const totalEl = document.getElementById('dailyTurnoverModalTotal');
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">Tidak ada detail transaksi pada tanggal ini.</td></tr>';
+            totalEl.textContent = 'Rp0';
+        } else {
+            let grandTotal = 0;
+            tbody.innerHTML = rows.map((sale, idx) => {
+                grandTotal += Number(sale.net_total) || 0;
+
+                const invoiceHtml = sale.sale_url
+                    ? `<a href="${escapeTurnoverHtml(sale.sale_url)}" class="fw-semibold font-monospace text-decoration-none">${escapeTurnoverHtml(sale.invoice_number)}</a>`
+                    : `<span class="fw-semibold font-monospace text-dark">${escapeTurnoverHtml(sale.invoice_number)}</span>`;
+
+                const customerMeta = [];
+                if (sale.customer_level) {
+                    customerMeta.push(`<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">${escapeTurnoverHtml(sale.customer_level)}</span>`);
+                }
+                if (sale.customer_phone) {
+                    customerMeta.push(`<span class="text-muted">${escapeTurnoverHtml(sale.customer_phone)}</span>`);
+                }
+                const customerMetaHtml = customerMeta.length > 0
+                    ? `<div class="mt-1 d-flex flex-wrap align-items-center gap-1" style="font-size: 0.72rem;">${customerMeta.join(' ')}</div>`
+                    : '';
+
+                const itemsListHtml = (sale.items || []).map(item => {
+                    const discText = item.discount > 0
+                        ? ` <span class="text-danger">(diskon -${formatTurnoverRupiah(item.discount)})</span>`
+                        : '';
+                    return `
+                        <li class="mb-1">
+                            <span class="fw-semibold text-dark">${escapeTurnoverHtml(item.name)}</span>
+                            <span class="text-muted">(${formatTurnoverQty(item.qty)} ${escapeTurnoverHtml(item.unit)} &times; ${formatTurnoverRupiah(item.price)})</span>${discText}
+                            <span class="fw-semibold text-nowrap float-end ms-2">${formatTurnoverRupiah(item.subtotal)}</span>
+                        </li>
+                    `;
+                }).join('');
+
+                const extras = [];
+                if (sale.discount_amount > 0) {
+                    extras.push(`<span class="text-danger">Diskon Nota: -${formatTurnoverRupiah(sale.discount_amount)}</span>`);
+                }
+                if (sale.voucher_discount > 0) {
+                    const vCode = sale.voucher_code ? ` (${escapeTurnoverHtml(sale.voucher_code)})` : '';
+                    extras.push(`<span class="text-success">Voucher${vCode}: -${formatTurnoverRupiah(sale.voucher_discount)}</span>`);
+                }
+                if (sale.shipping_cost > 0) {
+                    extras.push(`<span class="text-info">Ongkir: +${formatTurnoverRupiah(sale.shipping_cost)}</span>`);
+                }
+                if (sale.tax_amount > 0) {
+                    extras.push(`<span class="text-muted">PPN: ${formatTurnoverRupiah(sale.tax_amount)}</span>`);
+                }
+                const extrasHtml = extras.length > 0
+                    ? `<div class="mt-1 pt-1 border-top d-flex flex-wrap gap-2" style="font-size: 0.72rem;">${extras.join(' &bull; ')}</div>`
+                    : '';
+
+                const nominalHtml = sale.returned_amount > 0
+                    ? `
+                        <div class="fw-bold text-primary text-nowrap">${formatTurnoverRupiah(sale.net_total)}</div>
+                        <div class="text-muted text-decoration-line-through text-nowrap" style="font-size: 0.72rem;">${formatTurnoverRupiah(sale.gross_total)}</div>
+                        <div class="text-danger text-nowrap" style="font-size: 0.72rem;">Retur -${formatTurnoverRupiah(sale.returned_amount)}</div>
+                    `
+                    : `<div class="fw-bold text-primary text-nowrap">${formatTurnoverRupiah(sale.net_total)}</div>`;
+
+                return `
+                    <tr>
+                        <td class="text-center text-muted">${idx + 1}</td>
+                        <td>
+                            <div>${invoiceHtml}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-clock me-1"></i>${escapeTurnoverHtml(sale.time)} &bull; ${escapeTurnoverHtml(sale.cashier_name)}</div>
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-dark">${escapeTurnoverHtml(sale.customer_name)}</div>
+                            ${customerMetaHtml}
+                        </td>
+                        <td>
+                            ${itemsListHtml ? `<ul class="list-unstyled mb-0 pe-1">${itemsListHtml}</ul>` : '<span class="text-muted">-</span>'}
+                            ${extrasHtml}
+                        </td>
+                        <td class="text-center">
+                            <div><span class="badge bg-light text-dark border">${escapeTurnoverHtml(sale.payment_method)}</span></div>
+                            <div class="mt-1">${getTurnoverPaymentStatusBadge(sale.payment_status)}</div>
+                        </td>
+                        <td class="text-end">${nominalHtml}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            totalEl.textContent = formatTurnoverRupiah(grandTotal);
+        }
+
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('dailyTurnoverModal'));
+        modal.show();
+    }
+</script>
+@endpush
 @endsection

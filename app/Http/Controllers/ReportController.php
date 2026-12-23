@@ -345,6 +345,7 @@ class ReportController extends Controller
 
         return view('reports.sales_by_turnover', [
             'turnovers' => $data['turnovers'],
+            'salesByDate' => $data['sales_by_date'] ?? [],
             'summary' => $data['summary'],
             'period' => $period,
             'start' => $start,
@@ -395,6 +396,7 @@ class ReportController extends Controller
 
         return view('reports.sales_by_customer', [
             'customers' => $data['customers'],
+            'salesByCustomer' => $data['sales_by_customer'] ?? [],
             'summary' => $data['summary'],
             'period' => $period,
             'start' => $start,
@@ -462,6 +464,7 @@ class ReportController extends Controller
 
         return view('reports.finance_cash_bank', [
             'salesByMethod' => $data['sales_by_method'],
+            'transactionsByMethod' => $data['transactions_by_method'] ?? [],
             'cashLogs' => $data['cash_logs'],
             'summary' => $data['summary'],
             'period' => $period,
@@ -510,6 +513,7 @@ class ReportController extends Controller
 
         return view('reports.sales_by_cashier', [
             'cashiers' => $data['cashiers'],
+            'salesByCashier' => $data['sales_by_cashier'] ?? [],
             'summary' => $data['summary'],
             'period' => $period,
             'start' => $start,

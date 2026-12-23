@@ -496,6 +496,16 @@ class ReportService
             $t->total_grand_total = max(0.0, $t->gross_grand_total - $t->total_returns);
         }
 
+        // Ambil detail transaksi per tanggal untuk modal rincian saat tanggal diklik
+        $detailSalesQuery = Sale::with(['customer', 'user', 'details.product.unit', 'returns', 'payments'])
+            ->where('status', 'completed')
+            ->whereBetween('transaction_date', [$start, $end]);
+        BranchContext::applyScope($detailSalesQuery, 'branch_id');
+        $salesByDateDetail = $detailSalesQuery
+            ->orderBy('transaction_date', 'asc')
+            ->get()
+            ->groupBy(fn (Sale $sale) => $sale->transaction_date->format('Y-m-d'));
+
         $totalTransactions = (int) $salesByDate->sum('total_transactions');
         $totalSubtotal = (float) $salesByDate->sum('total_subtotal');
         $totalDiscount = (float) $salesByDate->sum('total_discount');
@@ -511,6 +521,7 @@ class ReportService
 
         return [
             'turnovers' => $salesByDate,
+            'sales_by_date' => $salesByDateDetail,
             'summary' => [
                 'total_transactions' => $totalTransactions,
                 'total_subtotal' => $totalSubtotal,
@@ -668,11 +679,37 @@ class ReportService
             $customerSales = $customerSales->sortByDesc('total_spent')->values();
         }
 
+        // Ambil detail transaksi per customer untuk modal rincian saat nama pelanggan diklik
+        $salesByCustomer = collect();
+        if ($customerSales->isNotEmpty()) {
+            $memberCustomerIds = $customerSales->pluck('customer_id')->filter()->values()->all();
+            $includeGeneral = $customerSales->contains(fn ($c) => empty($c->customer_id));
+
+            $detailSalesQuery = Sale::with(['user', 'details.product.unit', 'returns'])
+                ->where('status', 'completed')
+                ->whereBetween('transaction_date', [$start, $end])
+                ->where(function ($q) use ($memberCustomerIds, $includeGeneral) {
+                    if (!empty($memberCustomerIds)) {
+                        $q->whereIn('customer_id', $memberCustomerIds);
+                    }
+                    if ($includeGeneral) {
+                        $q->orWhereNull('customer_id');
+                    }
+                });
+            BranchContext::applyScope($detailSalesQuery, 'branch_id');
+
+            $salesByCustomer = $detailSalesQuery
+                ->orderByDesc('transaction_date')
+                ->get()
+                ->groupBy(fn (Sale $sale) => $sale->customer_id ? (string) $sale->customer_id : 'umum');
+        }
+
         $totalSpent = $memberSpent + $generalSpent;
         $totalTx = $memberTx + $generalTx;
 
         return [
             'customers' => $customerSales,
+            'sales_by_customer' => $salesByCustomer,
             'summary' => [
                 'total_customers_count' => $customerSales->count(),
                 'total_spent' => $totalSpent,
@@ -772,8 +809,43 @@ class ReportService
             ->latest('transaction_date')
             ->get();
 
+        // 5. Detail transaksi per metode pembayaran (termasuk pecahan split payment) untuk modal
+        $detailSalesQuery = Sale::with(['customer', 'user', 'details.product.unit', 'payments'])
+            ->where('status', 'completed')
+            ->whereBetween('transaction_date', [$start, $end])
+            ->orderByDesc('transaction_date');
+        BranchContext::applyScope($detailSalesQuery, 'branch_id');
+        $detailSales = $detailSalesQuery->get();
+
+        $transactionsByMethod = [];
+        foreach ($detailSales as $sale) {
+            if ($sale->payment_method === 'split') {
+                $groupedPayments = $sale->payments->groupBy('payment_method');
+                foreach ($groupedPayments as $payMethod => $payRows) {
+                    $mKey = (string) $payMethod;
+                    $transactionsByMethod[$mKey][] = (object) [
+                        'sale' => $sale,
+                        'method' => $mKey,
+                        'amount' => (float) $payRows->sum('amount'),
+                        'is_split' => true,
+                        'split_note' => $sale->payments->map(fn ($p) => strtoupper((string) $p->payment_method) . ': Rp' . number_format((float) $p->amount, 0, ',', '.'))->implode(', '),
+                    ];
+                }
+            } else {
+                $mKey = (string) $sale->payment_method;
+                $transactionsByMethod[$mKey][] = (object) [
+                    'sale' => $sale,
+                    'method' => $mKey,
+                    'amount' => (float) $sale->grand_total,
+                    'is_split' => false,
+                    'split_note' => '',
+                ];
+            }
+        }
+
         return [
             'sales_by_method' => $salesByMethod,
+            'transactions_by_method' => $transactionsByMethod,
             'cash_logs' => $cashLogs,
             'summary' => [
                 'cash_sales' => $cashSales,
@@ -855,8 +927,25 @@ class ReportService
             $item->contribution_percentage = $overallTurnover > 0 ? ($item->total_grand_total / $overallTurnover) * 100 : 0;
         }
 
+        // Ambil detail transaksi per kasir untuk modal rincian saat nama kasir diklik
+        $salesByCashier = collect();
+        $cashierIds = $cashierSales->pluck('user_id')->filter()->values()->all();
+        if (!empty($cashierIds)) {
+            $detailSalesQuery = Sale::with(['customer', 'details.product.unit', 'returns'])
+                ->where('status', 'completed')
+                ->whereBetween('transaction_date', [$start, $end])
+                ->whereIn('user_id', $cashierIds);
+            BranchContext::applyScope($detailSalesQuery, 'branch_id');
+
+            $salesByCashier = $detailSalesQuery
+                ->orderByDesc('transaction_date')
+                ->get()
+                ->groupBy(fn (Sale $sale) => (string) $sale->user_id);
+        }
+
         return [
             'cashiers' => $cashierSales,
+            'sales_by_cashier' => $salesByCashier,
             'summary' => [
                 'total_cashiers_count' => $cashierSales->count(),
                 'overall_turnover' => $overallTurnover,
