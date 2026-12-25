@@ -250,14 +250,22 @@
 <div class="modal fade d-print-none" id="cashierSalesModal" tabindex="-1" aria-labelledby="cashierSalesModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content rounded-4 border-0 shadow">
-            <div class="modal-header border-bottom">
-                <div>
+            <div class="modal-header border-bottom flex-wrap gap-2">
+                <div class="me-auto">
                     <h6 class="modal-title fw-bold mb-0" id="cashierSalesModalLabel">
                         <i class="bi bi-person-badge text-primary me-1"></i> Detail Penjualan Kasir
                     </h6>
                     <small class="text-muted" id="cashierSalesModalSub">Rincian transaksi penjualan yang dilayani kasir pada periode terpilih</small>
                 </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <a href="#" id="btnExportCashierDetailExcel" class="btn btn-sm btn-outline-success rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                    </a>
+                    <a href="#" id="btnExportCashierDetailPdf" class="btn btn-sm btn-outline-danger rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                    </a>
+                    <button type="button" class="btn-close m-0 ms-1" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
             </div>
             <div class="modal-body p-0">
                 <div class="table-responsive">
@@ -474,6 +482,24 @@ function openCashierSalesModal(btn) {
         }).join('');
 
         totalEl.textContent = formatCashierReportRupiah(grandTotal);
+    }
+
+    const baseExportUrl = @json(route('reports.sales-by-cashier.detail.export', [], false));
+    const exportStart = @json($start->format('Y-m-d'));
+    const exportEnd = @json($end->format('Y-m-d'));
+    const excelBtn = document.getElementById('btnExportCashierDetailExcel');
+    const pdfBtn = document.getElementById('btnExportCashierDetailPdf');
+    if (excelBtn && pdfBtn) {
+        const qs = new URLSearchParams({
+            user_id: cashierId,
+            period: 'custom',
+            start_date: exportStart,
+            end_date: exportEnd,
+        });
+        excelBtn.href = `${baseExportUrl}?${qs.toString()}&format=excel`;
+        pdfBtn.href = `${baseExportUrl}?${qs.toString()}&format=pdf`;
+        excelBtn.classList.toggle('disabled', rows.length === 0);
+        pdfBtn.classList.toggle('disabled', rows.length === 0);
     }
 
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('cashierSalesModal'));

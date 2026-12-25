@@ -1304,4 +1304,449 @@ class ReportController extends Controller
             'totals' => ['', '', '', '', '', '', '', 'TOTAL', $totalOrdered, $totalReceived, $totalRemaining, $totalGrand, $totalPaid, $totalDebt],
         ]]);
     }
+
+    /**
+     * Ekspor Excel/PDF detail transaksi dari modal Laporan Penjualan per Omset (per tanggal).
+     */
+    public function exportSalesByTurnoverDetail(Request $request)
+    {
+        $request->validate([
+            'date' => ['required', 'date'],
+            'format' => ['nullable', 'in:excel,pdf'],
+        ]);
+
+        $date = Carbon::parse($request->input('date'));
+        $dateKey = $date->format('Y-m-d');
+        $format = $request->input('format', 'excel');
+
+        $data = $this->reportService->getSalesByTurnoverReport($date->copy()->startOfDay(), $date->copy()->endOfDay());
+        $sales = collect($data['sales_by_date'][$dateKey] ?? []);
+
+        $rows = $sales->map(fn (Sale $sale) => $this->normalizeDetailSaleForExport($sale))->values()->all();
+        $totalAmount = array_sum(array_column($rows, 'amount'));
+
+        return $this->exportDetailSalesModalResponse(
+            format: $format,
+            fileBase: "Detail-Omset-{$date->format('Ymd')}",
+            title: 'Detail Penjualan — ' . $date->translatedFormat('d F Y'),
+            subtitle: 'Laporan Penjualan per Omset | Tanggal: ' . $date->format('d/m/Y'),
+            rows: $rows,
+            totalLabel: 'Total Nominal Tanggal Ini',
+            totalAmount: $totalAmount,
+            isPaymentMethodMode: false
+        );
+    }
+
+    /**
+     * Ekspor Excel/PDF detail transaksi dari modal Laporan Penjualan per Customer.
+     */
+    public function exportSalesByCustomerDetail(Request $request)
+    {
+        $request->validate([
+            'customer_key' => ['required', 'string'],
+            'format' => ['nullable', 'in:excel,pdf'],
+        ]);
+
+        $period = $request->input('period', 'this_month');
+        [$start, $end] = $this->reportService->resolveDateRange($period, $request->input('start_date'), $request->input('end_date'));
+        $format = $request->input('format', 'excel');
+        $customerKey = (string) $request->input('customer_key');
+
+        $isUmum = $customerKey === 'umum' || $customerKey === 'non-member';
+        $customerIdParam = $isUmum ? 'umum' : (is_numeric($customerKey) ? (int) $customerKey : null);
+        $customer = (!$isUmum && is_numeric($customerKey)) ? Customer::find((int) $customerKey) : null;
+        $customerName = $isUmum ? 'Pelanggan Umum (Non-Member)' : ($customer?->name ?? 'Pelanggan');
+        $safeSlug = \Illuminate\Support\Str::slug($customerName) ?: 'customer';
+
+        $data = $this->reportService->getSalesByCustomerReport($start, $end, null, 'total_desc', $customerIdParam);
+        $lookupKey = $isUmum ? 'umum' : (string) $customerIdParam;
+        $sales = collect($data['sales_by_customer'][$lookupKey] ?? []);
+
+        $rows = $sales->map(fn (Sale $sale) => $this->normalizeDetailSaleForExport($sale))->values()->all();
+        $totalAmount = array_sum(array_column($rows, 'amount'));
+
+        $metaParts = ["Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')}"];
+        if ($customer?->code) {
+            $metaParts[] = "ID: {$customer->code}";
+        }
+        if ($customer?->phone) {
+            $metaParts[] = "HP: {$customer->phone}";
+        }
+
+        return $this->exportDetailSalesModalResponse(
+            format: $format,
+            fileBase: "Detail-Penjualan-Customer-{$safeSlug}-{$start->format('Ymd')}-{$end->format('Ymd')}",
+            title: "Detail Penjualan — {$customerName}",
+            subtitle: implode(' | ', $metaParts),
+            rows: $rows,
+            totalLabel: 'Total Belanja Bersih Pelanggan',
+            totalAmount: $totalAmount,
+            isPaymentMethodMode: false
+        );
+    }
+
+    /**
+     * Ekspor Excel/PDF detail transaksi dari modal Laporan Penjualan per Kasir.
+     */
+    public function exportSalesByCashierDetail(Request $request)
+    {
+        $request->validate([
+            'user_id' => ['required', 'integer'],
+            'format' => ['nullable', 'in:excel,pdf'],
+        ]);
+
+        $period = $request->input('period', 'this_month');
+        [$start, $end] = $this->reportService->resolveDateRange($period, $request->input('start_date'), $request->input('end_date'));
+        $format = $request->input('format', 'excel');
+        $userId = (int) $request->input('user_id');
+
+        $cashier = User::with('role')->find($userId);
+        $cashierName = $cashier?->name ?? "Kasir #{$userId}";
+        $safeSlug = \Illuminate\Support\Str::slug($cashierName) ?: "kasir-{$userId}";
+
+        $data = $this->reportService->getSalesByCashierReport($start, $end, $userId);
+        $sales = collect($data['sales_by_cashier'][(string) $userId] ?? []);
+
+        $rows = $sales->map(fn (Sale $sale) => $this->normalizeDetailSaleForExport($sale))->values()->all();
+        $totalAmount = array_sum(array_column($rows, 'amount'));
+
+        $metaParts = ["Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')}"];
+        if ($cashier?->role?->name) {
+            $metaParts[] = "Role: {$cashier->role->name}";
+        }
+        if ($cashier?->username) {
+            $metaParts[] = "@{$cashier->username}";
+        }
+
+        return $this->exportDetailSalesModalResponse(
+            format: $format,
+            fileBase: "Detail-Penjualan-Kasir-{$safeSlug}-{$start->format('Ymd')}-{$end->format('Ymd')}",
+            title: "Detail Penjualan — {$cashierName}",
+            subtitle: implode(' | ', $metaParts),
+            rows: $rows,
+            totalLabel: 'Total Omset Bersih Kasir',
+            totalAmount: $totalAmount,
+            isPaymentMethodMode: false
+        );
+    }
+
+    /**
+     * Ekspor Excel/PDF detail transaksi dari modal Laporan Keuangan Cash & Transfer (per metode pembayaran).
+     */
+    public function exportFinanceCashBankDetail(Request $request)
+    {
+        $request->validate([
+            'payment_method' => ['required', 'string', 'max:50'],
+            'format' => ['nullable', 'in:excel,pdf'],
+        ]);
+
+        $period = $request->input('period', 'this_month');
+        [$start, $end] = $this->reportService->resolveDateRange($period, $request->input('start_date'), $request->input('end_date'));
+        $format = $request->input('format', 'excel');
+        $methodKey = (string) $request->input('payment_method');
+        $methodLabel = strtoupper($methodKey);
+        $safeSlug = \Illuminate\Support\Str::slug($methodKey) ?: 'metode';
+
+        $data = $this->reportService->getCashAndBankFinanceReport($start, $end);
+        $entries = collect($data['transactions_by_method'][$methodKey] ?? []);
+
+        $rows = $entries->map(function ($entry) use ($methodLabel) {
+            $sale = $entry->sale;
+            $base = $this->normalizeDetailSaleForExport($sale, false);
+            $base['payment_method'] = $methodLabel;
+            $base['amount'] = (float) $entry->amount;
+            $base['returned_amount'] = 0.0;
+            $base['is_split'] = (bool) $entry->is_split;
+            $base['split_note'] = (string) ($entry->split_note ?? '');
+
+            return $base;
+        })->values()->all();
+
+        $totalAmount = array_sum(array_column($rows, 'amount'));
+
+        return $this->exportDetailSalesModalResponse(
+            format: $format,
+            fileBase: "Detail-Pembayaran-{$safeSlug}-{$start->format('Ymd')}-{$end->format('Ymd')}",
+            title: "Detail Transaksi Metode {$methodLabel}",
+            subtitle: "Laporan Keuangan Cash & Transfer | Periode: {$start->format('d/m/Y')} s/d {$end->format('d/m/Y')}",
+            rows: $rows,
+            totalLabel: 'Total Penerimaan Metode Ini',
+            totalAmount: $totalAmount,
+            isPaymentMethodMode: true
+        );
+    }
+
+    /**
+     * Ekspor Excel/PDF daftar pelunasan piutang dari modal Laporan Pendapatan Harian.
+     */
+    public function exportIncomeRepaymentsDetail(Request $request)
+    {
+        $request->validate([
+            'date' => ['required', 'date'],
+            'format' => ['nullable', 'in:excel,pdf'],
+        ]);
+
+        $date = Carbon::parse($request->input('date'));
+        $dateKey = $date->format('Y-m-d');
+        $format = $request->input('format', 'excel');
+
+        $data = $this->reportService->getIncomeReport($date->copy()->startOfDay(), $date->copy()->endOfDay());
+        $payments = collect($data['repayments_by_date'][$dateKey] ?? []);
+
+        $rows = $payments->map(function ($pmt) {
+            return [
+                'payment_number' => (string) $pmt->payment_number,
+                'date_time' => $pmt->payment_date ? $pmt->payment_date->format('d/m/Y H:i') : '-',
+                'customer_name' => (string) ($pmt->customer?->name ?? 'Pelanggan'),
+                'customer_code' => (string) ($pmt->customer?->code ?? ''),
+                'payment_method' => strtoupper((string) ($pmt->payment_method ?? 'cash')),
+                'notes' => (string) ($pmt->notes ?? ''),
+                'user_name' => (string) ($pmt->user?->name ?? 'Admin'),
+                'total_paid' => (float) $pmt->total_paid,
+                'allocations' => $pmt->allocations->map(fn ($alloc) => [
+                    'invoice_number' => (string) ($alloc->sale?->invoice_number ?? ('#' . $alloc->sale_id)),
+                    'amount' => (float) $alloc->amount,
+                ])->values()->all(),
+            ];
+        })->values()->all();
+
+        $totalAmount = array_sum(array_column($rows, 'total_paid'));
+        $settings = $this->getStoreSettings();
+        $title = 'Daftar Pelunasan Piutang — ' . $date->format('d-m-Y');
+        $subtitle = 'Laporan Pendapatan Harian | Tanggal: ' . $date->translatedFormat('d F Y');
+
+        if ($format === 'pdf') {
+            $pdf = Pdf::loadView('reports.detail_repayments_pdf', [
+                'title' => $title,
+                'subtitle' => $subtitle,
+                'settings' => $settings,
+                'rows' => $rows,
+                'totalAmount' => $totalAmount,
+            ])->setPaper('a4', 'landscape');
+
+            return $pdf->download("Daftar-Pelunasan-Piutang-{$date->format('Ymd')}.pdf");
+        }
+
+        $excelRows = [];
+        foreach ($rows as $idx => $r) {
+            $allocText = collect($r['allocations'])
+                ->map(fn ($a) => $a['invoice_number'] . ': Rp' . number_format($a['amount'], 0, ',', '.'))
+                ->implode('; ');
+
+            $excelRows[] = [
+                $idx + 1,
+                $r['payment_number'],
+                $r['date_time'],
+                $r['customer_name'],
+                $r['customer_code'] ?: '-',
+                $r['payment_method'],
+                $allocText ?: '-',
+                $r['notes'] ?: '-',
+                $r['user_name'],
+                $r['total_paid'],
+            ];
+        }
+
+        return $this->excelExport->download("Daftar-Pelunasan-Piutang-{$date->format('Ymd')}.xlsx", [[
+            'name' => 'Pelunasan Piutang',
+            'title' => strtoupper($settings['store_name']) . ' - ' . strtoupper($title),
+            'subtitle' => $subtitle . ' | Dicetak: ' . now()->format('d/m/Y H:i'),
+            'headers' => ['No', 'No. Kwitansi', 'Tanggal & Jam', 'Pelanggan', 'Kode Pelanggan', 'Metode', 'Nota yang Dilunasi', 'Catatan', 'Petugas', 'Total Bayar'],
+            'column_types' => ['int', 'text', 'center', 'text', 'text', 'center', 'text', 'text', 'text', 'currency'],
+            'rows' => $excelRows,
+            'totals' => ['', '', '', '', '', '', '', '', 'TOTAL', $totalAmount],
+        ]]);
+    }
+
+    /**
+     * Normalisasi model Sale menjadi array seragam untuk ekspor PDF/Excel detail modal.
+     */
+    private function normalizeDetailSaleForExport(Sale $sale, bool $deductReturns = true): array
+    {
+        $returnedAmount = $deductReturns
+            ? (float) $sale->returns->where('refund_method', '!=', 'none')->sum('total_refund')
+            : 0.0;
+        $grossTotal = (float) $sale->grand_total;
+        $netTotal = max(0.0, $grossTotal - $returnedAmount);
+
+        $items = $sale->details->map(function ($d) {
+            $unit = $d->product?->unit?->short_name ?? $d->product?->unit?->name ?? 'pcs';
+            return [
+                'name' => (string) $d->product_name,
+                'qty' => (float) $d->qty,
+                'unit' => (string) $unit,
+                'price' => (float) $d->selling_price,
+                'discount' => (float) $d->discount_amount,
+                'subtotal' => (float) $d->subtotal,
+            ];
+        })->values()->all();
+
+        return [
+            'invoice_number' => (string) $sale->invoice_number,
+            'date_label' => $sale->transaction_date ? $sale->transaction_date->translatedFormat('d M Y, H:i') : '-',
+            'cashier_name' => (string) ($sale->user?->name ?? 'Admin'),
+            'customer_name' => (string) ($sale->customer?->name ?? 'Pelanggan Umum'),
+            'customer_level' => $sale->customer?->member_level ? strtoupper((string) $sale->customer->member_level) : '',
+            'customer_phone' => (string) ($sale->customer?->phone ?? ''),
+            'payment_method' => strtoupper((string) ($sale->payment_method ?? 'cash')),
+            'payment_status' => strtolower((string) ($sale->payment_status ?? 'paid')),
+            'discount_amount' => (float) $sale->discount_amount,
+            'voucher_code' => (string) ($sale->voucher_code ?? ''),
+            'voucher_discount' => (float) $sale->voucher_discount,
+            'shipping_cost' => (float) $sale->shipping_cost,
+            'tax_amount' => (float) $sale->tax_amount,
+            'gross_total' => $grossTotal,
+            'returned_amount' => $returnedAmount,
+            'amount' => $netTotal,
+            'is_split' => false,
+            'split_note' => '',
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * Generator response PDF/Excel untuk modal detail penjualan (Omset/Customer/Kasir/Metode Bayar).
+     */
+    private function exportDetailSalesModalResponse(
+        string $format,
+        string $fileBase,
+        string $title,
+        string $subtitle,
+        array $rows,
+        string $totalLabel,
+        float $totalAmount,
+        bool $isPaymentMethodMode
+    ) {
+        $settings = $this->getStoreSettings();
+
+        if ($format === 'pdf') {
+            $pdf = Pdf::loadView('reports.detail_sales_pdf', [
+                'title' => $title,
+                'subtitle' => $subtitle,
+                'settings' => $settings,
+                'rows' => $rows,
+                'totalLabel' => $totalLabel,
+                'totalAmount' => $totalAmount,
+            ])->setPaper('a4', 'landscape');
+
+            return $pdf->download("{$fileBase}.pdf");
+        }
+
+        $summaryRows = [];
+        $itemRows = [];
+        $itemSeq = 1;
+        $sumGross = 0.0;
+        $sumRetur = 0.0;
+        $sumDisc = 0.0;
+        $sumVoucher = 0.0;
+        $sumShipping = 0.0;
+        $sumTax = 0.0;
+
+        foreach ($rows as $idx => $r) {
+            $statusLabel = match ($r['payment_status']) {
+                'paid' => 'Lunas',
+                'partial' => 'Sebagian',
+                default => 'Belum Lunas',
+            };
+
+            $itemsSummary = collect($r['items'])->map(function ($it) {
+                $qtyText = fmod((float) $it['qty'], 1.0) == 0.0
+                    ? number_format((float) $it['qty'], 0, ',', '.')
+                    : rtrim(rtrim(number_format((float) $it['qty'], 3, ',', '.'), '0'), ',');
+                return "{$it['name']} ({$qtyText} {$it['unit']})";
+            })->implode('; ');
+
+            $sumGross += (float) $r['gross_total'];
+            $sumRetur += (float) $r['returned_amount'];
+            $sumDisc += (float) $r['discount_amount'];
+            $sumVoucher += (float) $r['voucher_discount'];
+            $sumShipping += (float) $r['shipping_cost'];
+            $sumTax += (float) $r['tax_amount'];
+
+            if ($isPaymentMethodMode) {
+                $summaryRows[] = [
+                    $idx + 1,
+                    $r['invoice_number'],
+                    $r['date_label'],
+                    $r['cashier_name'],
+                    $r['customer_name'],
+                    $r['customer_level'] ?: '-',
+                    $itemsSummary ?: '-',
+                    $r['payment_method'],
+                    $statusLabel,
+                    !empty($r['is_split']) ? ('Split: ' . $r['split_note']) : 'Penuh',
+                    (float) $r['gross_total'],
+                    (float) $r['amount'],
+                ];
+            } else {
+                $summaryRows[] = [
+                    $idx + 1,
+                    $r['invoice_number'],
+                    $r['date_label'],
+                    $r['cashier_name'],
+                    $r['customer_name'],
+                    $r['customer_level'] ?: '-',
+                    $r['customer_phone'] ?: '-',
+                    $itemsSummary ?: '-',
+                    $r['payment_method'],
+                    $statusLabel,
+                    (float) $r['discount_amount'],
+                    (float) $r['voucher_discount'],
+                    (float) $r['shipping_cost'],
+                    (float) $r['tax_amount'],
+                    (float) $r['gross_total'],
+                    (float) $r['returned_amount'],
+                    (float) $r['amount'],
+                ];
+            }
+
+            foreach ($r['items'] as $it) {
+                $itemRows[] = [
+                    $itemSeq++,
+                    $r['invoice_number'],
+                    $r['date_label'],
+                    $r['customer_name'],
+                    $it['name'],
+                    (float) $it['qty'],
+                    $it['unit'],
+                    (float) $it['price'],
+                    (float) $it['discount'],
+                    (float) $it['subtotal'],
+                ];
+            }
+        }
+
+        if ($isPaymentMethodMode) {
+            $sheet1 = [
+                'name' => 'Ringkasan Transaksi',
+                'title' => strtoupper($settings['store_name']) . ' - ' . strtoupper($title),
+                'subtitle' => $subtitle . ' | Dicetak: ' . now()->format('d/m/Y H:i'),
+                'headers' => ['No', 'No. Nota', 'Tanggal & Jam', 'Kasir', 'Nama Customer', 'Level', 'Barang yang Dibeli', 'Metode', 'Status', 'Keterangan Pembayaran', 'Total Nota', 'Nominal Metode'],
+                'column_types' => ['int', 'text', 'center', 'text', 'text', 'center', 'text', 'center', 'center', 'text', 'currency', 'currency'],
+                'rows' => $summaryRows,
+                'totals' => ['', '', '', '', '', '', '', '', '', 'TOTAL', $sumGross, $totalAmount],
+            ];
+        } else {
+            $sheet1 = [
+                'name' => 'Ringkasan Transaksi',
+                'title' => strtoupper($settings['store_name']) . ' - ' . strtoupper($title),
+                'subtitle' => $subtitle . ' | Dicetak: ' . now()->format('d/m/Y H:i'),
+                'headers' => ['No', 'No. Nota', 'Tanggal & Jam', 'Kasir', 'Nama Customer', 'Level', 'No. HP', 'Barang yang Dibeli', 'Metode', 'Status', 'Diskon Nota', 'Voucher', 'Ongkir', 'PPN', 'Total Nota', 'Retur', 'Nominal Bersih'],
+                'column_types' => ['int', 'text', 'center', 'text', 'text', 'center', 'text', 'text', 'center', 'center', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency', 'currency'],
+                'rows' => $summaryRows,
+                'totals' => ['', '', '', '', '', '', '', '', '', 'TOTAL', $sumDisc, $sumVoucher, $sumShipping, $sumTax, $sumGross, $sumRetur, $totalAmount],
+            ];
+        }
+
+        $sheet2 = [
+            'name' => 'Rincian Item',
+            'title' => strtoupper($settings['store_name']) . ' - RINCIAN ITEM ' . strtoupper($title),
+            'subtitle' => $subtitle . ' | Dicetak: ' . now()->format('d/m/Y H:i'),
+            'headers' => ['No', 'No. Nota', 'Tanggal & Jam', 'Nama Customer', 'Nama Produk', 'Qty', 'Satuan', 'Harga Satuan', 'Diskon Item', 'Subtotal Item'],
+            'column_types' => ['int', 'text', 'center', 'text', 'text', 'decimal', 'center', 'currency', 'currency', 'currency'],
+            'rows' => $itemRows,
+        ];
+
+        return $this->excelExport->download("{$fileBase}.xlsx", [$sheet1, $sheet2]);
+    }
 }

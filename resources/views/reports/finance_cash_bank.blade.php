@@ -301,14 +301,22 @@
 <div class="modal fade d-print-none" id="paymentMethodModal" tabindex="-1" aria-labelledby="paymentMethodModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content rounded-4 border-0 shadow">
-            <div class="modal-header border-bottom">
-                <div>
+            <div class="modal-header border-bottom flex-wrap gap-2">
+                <div class="me-auto">
                     <h6 class="modal-title fw-bold mb-0" id="paymentMethodModalLabel">
                         <i class="bi bi-wallet2 text-primary me-1"></i> Detail Transaksi Metode Pembayaran
                     </h6>
                     <small class="text-muted" id="paymentMethodModalSub">Rincian transaksi penjualan pada metode pembayaran terpilih</small>
                 </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <a href="#" id="btnExportPaymentMethodDetailExcel" class="btn btn-sm btn-outline-success rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                    </a>
+                    <a href="#" id="btnExportPaymentMethodDetailPdf" class="btn btn-sm btn-outline-danger rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                    </a>
+                    <button type="button" class="btn-close m-0 ms-1" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
             </div>
             <div class="modal-body p-0">
                 <div class="table-responsive">
@@ -496,6 +504,24 @@ function openPaymentMethodModal(btn) {
         }).join('');
 
         totalEl.textContent = formatFinanceRupiah(grandTotal);
+    }
+
+    const baseExportUrl = @json(route('reports.finance-cash-bank.detail.export', [], false));
+    const exportStart = @json($start->format('Y-m-d'));
+    const exportEnd = @json($end->format('Y-m-d'));
+    const excelBtn = document.getElementById('btnExportPaymentMethodDetailExcel');
+    const pdfBtn = document.getElementById('btnExportPaymentMethodDetailPdf');
+    if (excelBtn && pdfBtn) {
+        const qs = new URLSearchParams({
+            payment_method: methodKey,
+            period: 'custom',
+            start_date: exportStart,
+            end_date: exportEnd,
+        });
+        excelBtn.href = `${baseExportUrl}?${qs.toString()}&format=excel`;
+        pdfBtn.href = `${baseExportUrl}?${qs.toString()}&format=pdf`;
+        excelBtn.classList.toggle('disabled', rows.length === 0);
+        pdfBtn.classList.toggle('disabled', rows.length === 0);
     }
 
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('paymentMethodModal'));

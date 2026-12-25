@@ -3951,6 +3951,162 @@ class DebtSystemTest extends TestCase
 
         @unlink($tmpXlsx);
     }
+
+    public function test_all_five_report_detail_modals_export_excel_and_pdf(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 100, 'selling_price' => 50000, 'cost_price' => 30000]);
+
+        $customer = Customer::create([
+            'code' => 'CUST-EXP-01',
+            'name' => 'Dedi Export Modal',
+            'phone' => '081612341234',
+            'member_level' => 'reseller',
+            'status' => true,
+        ]);
+
+        // 1. Split payment cash sale (25k cash + 75k qris = 100k)
+        $resSale = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 50000,
+                'subtotal' => 100000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'split',
+            'split_payments' => [
+                ['method' => 'cash', 'amount' => 25000],
+                ['method' => 'qris', 'amount' => 75000],
+            ],
+        ])->assertStatus(200);
+        $sale = Sale::findOrFail($resSale->json('sale_id'));
+
+        // 2. Debt sale (100k) + repayment (40k) on today for daily repayments modal
+        $resDebt = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'selling_price' => 50000,
+                'subtotal' => 100000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 0,
+            'payment_method' => 'debt',
+        ])->assertStatus(200);
+        $debtSale = Sale::findOrFail($resDebt->json('sale_id'));
+
+        $debtService = app(\App\Services\DebtService::class);
+        $repayment = $debtService->payCustomerReceivable(
+            customer: $customer,
+            data: [
+                'amount' => 40000,
+                'payment_method' => 'transfer',
+                'payment_date' => now()->format('Y-m-d H:i:s'),
+                'notes' => 'Cicilan test export',
+                'sale_id' => $debtSale->id,
+            ],
+            userId: $admin->id
+        );
+
+        $today = now()->format('Y-m-d');
+        $range = ['period' => 'today', 'start_date' => $today, 'end_date' => $today];
+
+        // Verify all 5 report pages compile & render the download buttons inside each modal
+        $this->actingAs($admin)->get(route('reports.sales-by-turnover', $range))
+            ->assertStatus(200)
+            ->assertSee('id="btnExportTurnoverDetailExcel"', false)
+            ->assertSee('id="btnExportTurnoverDetailPdf"', false);
+        $this->actingAs($admin)->get(route('reports.sales-by-customer', $range))
+            ->assertStatus(200)
+            ->assertSee('id="btnExportCustomerDetailExcel"', false)
+            ->assertSee('id="btnExportCustomerDetailPdf"', false);
+        $this->actingAs($admin)->get(route('reports.sales-by-cashier', $range))
+            ->assertStatus(200)
+            ->assertSee('id="btnExportCashierDetailExcel"', false)
+            ->assertSee('id="btnExportCashierDetailPdf"', false);
+        $this->actingAs($admin)->get(route('reports.finance-cash-bank', $range))
+            ->assertStatus(200)
+            ->assertSee('id="btnExportPaymentMethodDetailExcel"', false)
+            ->assertSee('id="btnExportPaymentMethodDetailPdf"', false);
+        $this->actingAs($admin)->get(route('reports.income', $range))
+            ->assertStatus(200)
+            ->assertSee('id="btnExportDailyRepaymentsExcel"', false)
+            ->assertSee('id="btnExportDailyRepaymentsPdf"', false);
+
+        // Permission check for kasir
+        $this->actingAs($kasir)->get(route('reports.sales-by-turnover.detail.export', ['date' => $today, 'format' => 'excel']))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('reports.sales-by-customer.detail.export', ['customer_key' => $customer->id, 'format' => 'excel']))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('reports.sales-by-cashier.detail.export', ['user_id' => $admin->id, 'format' => 'excel']))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('reports.finance-cash-bank.detail.export', ['payment_method' => 'cash', 'format' => 'excel']))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('reports.income.repayments.export', ['date' => $today, 'format' => 'excel']))->assertStatus(403);
+
+        // Helper to assert valid .xlsx zip containing expected text
+        $assertValidXlsx = function ($response, array $expectedStrings) {
+            $response->assertStatus(200);
+            $zip = new \ZipArchive();
+            $this->assertTrue($zip->open($response->getFile()->getPathname()) === true);
+            $sheet1 = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+            $sheet2 = (string) $zip->getFromName('xl/worksheets/sheet2.xml');
+            $zip->close();
+            $combined = $sheet1 . "\n" . $sheet2;
+            foreach ($expectedStrings as $needle) {
+                $this->assertStringContainsString($needle, $combined);
+            }
+        };
+
+        // 1. Omset detail (per tanggal)
+        $assertValidXlsx(
+            $this->actingAs($admin)->get(route('reports.sales-by-turnover.detail.export', ['date' => $today, 'format' => 'excel'])),
+            [$sale->invoice_number, 'Dedi Export Modal', $product->name]
+        );
+        $this->actingAs($admin)->get(route('reports.sales-by-turnover.detail.export', ['date' => $today, 'format' => 'pdf']))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 2. Customer detail
+        $assertValidXlsx(
+            $this->actingAs($admin)->get(route('reports.sales-by-customer.detail.export', array_merge($range, ['customer_key' => $customer->id, 'format' => 'excel']))),
+            [$sale->invoice_number, $debtSale->invoice_number, $product->name]
+        );
+        $this->actingAs($admin)->get(route('reports.sales-by-customer.detail.export', array_merge($range, ['customer_key' => $customer->id, 'format' => 'pdf'])))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 3. Cashier detail
+        $assertValidXlsx(
+            $this->actingAs($admin)->get(route('reports.sales-by-cashier.detail.export', array_merge($range, ['user_id' => $admin->id, 'format' => 'excel']))),
+            [$sale->invoice_number, 'Dedi Export Modal', $product->name]
+        );
+        $this->actingAs($admin)->get(route('reports.sales-by-cashier.detail.export', array_merge($range, ['user_id' => $admin->id, 'format' => 'pdf'])))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 4. Finance Cash & Bank payment method detail (split payment)
+        $assertValidXlsx(
+            $this->actingAs($admin)->get(route('reports.finance-cash-bank.detail.export', array_merge($range, ['payment_method' => 'qris', 'format' => 'excel']))),
+            [$sale->invoice_number, 'Split:', '75000']
+        );
+        $this->actingAs($admin)->get(route('reports.finance-cash-bank.detail.export', array_merge($range, ['payment_method' => 'qris', 'format' => 'pdf'])))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 5. Daily Income repayments detail
+        $assertValidXlsx(
+            $this->actingAs($admin)->get(route('reports.income.repayments.export', ['date' => $today, 'format' => 'excel'])),
+            [$repayment->payment_number, 'Dedi Export Modal', 'Cicilan test export', '40000']
+        );
+        $this->actingAs($admin)->get(route('reports.income.repayments.export', ['date' => $today, 'format' => 'pdf']))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+    }
 }
 
 

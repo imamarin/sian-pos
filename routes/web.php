@@ -207,12 +207,15 @@ Route::middleware('auth')->group(function () {
             Route::get('/sales-by-turnover', [ReportController::class, 'salesByTurnover'])->name('sales-by-turnover');
             Route::get('/sales-by-turnover/pdf', [ReportController::class, 'exportSalesByTurnoverPdf'])->name('sales-by-turnover.pdf');
             Route::get('/sales-by-turnover/excel', [ReportController::class, 'exportSalesByTurnoverExcel'])->name('sales-by-turnover.excel');
+            Route::get('/sales-by-turnover/detail', [ReportController::class, 'exportSalesByTurnoverDetail'])->name('sales-by-turnover.detail.export');
             Route::get('/sales-by-customer', [ReportController::class, 'salesByCustomer'])->name('sales-by-customer');
             Route::get('/sales-by-customer/pdf', [ReportController::class, 'exportSalesByCustomerPdf'])->name('sales-by-customer.pdf');
             Route::get('/sales-by-customer/excel', [ReportController::class, 'exportSalesByCustomerExcel'])->name('sales-by-customer.excel');
+            Route::get('/sales-by-customer/detail', [ReportController::class, 'exportSalesByCustomerDetail'])->name('sales-by-customer.detail.export');
             Route::get('/sales-by-cashier', [ReportController::class, 'salesByCashier'])->name('sales-by-cashier');
             Route::get('/sales-by-cashier/pdf', [ReportController::class, 'exportSalesByCashierPdf'])->name('sales-by-cashier.pdf');
             Route::get('/sales-by-cashier/excel', [ReportController::class, 'exportSalesByCashierExcel'])->name('sales-by-cashier.excel');
+            Route::get('/sales-by-cashier/detail', [ReportController::class, 'exportSalesByCashierDetail'])->name('sales-by-cashier.detail.export');
         });
 
         // Laporan Stok & Pembelian (reports.inventory)
@@ -236,10 +239,12 @@ Route::middleware('auth')->group(function () {
             Route::get('/finance-cash-bank', [ReportController::class, 'financeCashBank'])->name('finance-cash-bank');
             Route::get('/finance-cash-bank/pdf', [ReportController::class, 'exportFinanceCashBankPdf'])->name('finance-cash-bank.pdf');
             Route::get('/finance-cash-bank/excel', [ReportController::class, 'exportFinanceCashBankExcel'])->name('finance-cash-bank.excel');
+            Route::get('/finance-cash-bank/detail', [ReportController::class, 'exportFinanceCashBankDetail'])->name('finance-cash-bank.detail.export');
             Route::get('/income', [ReportController::class, 'income'])->name('income');
             Route::get('/income/detail/{type}', [ReportController::class, 'incomeDetail'])
                 ->whereIn('type', ['sales', 'real-payment', 'credit'])
                 ->name('income.detail');
+            Route::get('/income/repayments/export', [ReportController::class, 'exportIncomeRepaymentsDetail'])->name('income.repayments.export');
             Route::get('/income/pdf', [ReportController::class, 'exportIncomePdf'])->name('income.pdf');
             Route::get('/income/excel', [ReportController::class, 'exportIncomeExcel'])->name('income.excel');
             Route::get('/profit-allocation', [ReportController::class, 'profitAllocation'])->name('profit-allocation');

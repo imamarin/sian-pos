@@ -228,14 +228,22 @@
 <div class="modal fade d-print-none" id="dailyTurnoverModal" tabindex="-1" aria-labelledby="dailyTurnoverModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content rounded-4 border-0 shadow">
-            <div class="modal-header border-bottom">
-                <div>
+            <div class="modal-header border-bottom flex-wrap gap-2">
+                <div class="me-auto">
                     <h6 class="modal-title fw-bold mb-0" id="dailyTurnoverModalLabel">
                         <i class="bi bi-receipt-cutoff text-primary me-1"></i> Detail Penjualan
                     </h6>
                     <small class="text-muted" id="dailyTurnoverModalSub">Rincian pelanggan, barang yang dibeli, dan nominal transaksi pada tanggal terpilih</small>
                 </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <a href="#" id="btnExportTurnoverDetailExcel" class="btn btn-sm btn-outline-success rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                    </a>
+                    <a href="#" id="btnExportTurnoverDetailPdf" class="btn btn-sm btn-outline-danger rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                    </a>
+                    <button type="button" class="btn-close m-0 ms-1" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
             </div>
             <div class="modal-body p-0">
                 <div class="table-responsive">
@@ -451,6 +459,16 @@
             }).join('');
 
             totalEl.textContent = formatTurnoverRupiah(grandTotal);
+        }
+
+        const baseExportUrl = @json(route('reports.sales-by-turnover.detail.export', [], false));
+        const excelBtn = document.getElementById('btnExportTurnoverDetailExcel');
+        const pdfBtn = document.getElementById('btnExportTurnoverDetailPdf');
+        if (excelBtn && pdfBtn) {
+            excelBtn.href = `${baseExportUrl}?date=${encodeURIComponent(dateKey)}&format=excel`;
+            pdfBtn.href = `${baseExportUrl}?date=${encodeURIComponent(dateKey)}&format=pdf`;
+            excelBtn.classList.toggle('disabled', rows.length === 0);
+            pdfBtn.classList.toggle('disabled', rows.length === 0);
         }
 
         const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('dailyTurnoverModal'));
