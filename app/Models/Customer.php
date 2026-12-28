@@ -42,6 +42,11 @@ class Customer extends Model
         return $this->hasMany(ReceivablePayment::class);
     }
 
+    public function pointHistories()
+    {
+        return $this->hasMany(CustomerPointHistory::class);
+    }
+
     public function levelConfig()
     {
         return $this->belongsTo(MemberLevel::class, 'member_level', 'slug');

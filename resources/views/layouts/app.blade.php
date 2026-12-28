@@ -635,6 +635,11 @@
                 <i class="bi bi-award-fill"></i> Level Member
             </a>
             @endif
+            @if($u->hasPermission(['customers.manage', 'settings.manage']))
+            <a href="{{ route('loyalty-points.index') }}" class="nav-link-custom {{ request()->routeIs('loyalty-points.*') ? 'active' : '' }}">
+                <i class="bi bi-star-fill"></i> Pengaturan Poin
+            </a>
+            @endif
             @if($u->hasPermission('receivables.manage'))
             <a href="{{ route('receivables.index') }}" class="nav-link-custom {{ request()->routeIs('receivables.*') ? 'active' : '' }}">
                 <i class="bi bi-journal-bookmark-fill"></i> Piutang Pelanggan

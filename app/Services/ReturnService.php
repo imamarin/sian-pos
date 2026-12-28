@@ -26,7 +26,8 @@ class ReturnService
     public function __construct(
         protected StockService $stockService,
         protected CashService $cashService,
-        protected DebtService $debtService
+        protected DebtService $debtService,
+        protected LoyaltyPointService $loyaltyPointService
     ) {}
 
     public function generateSaleReturnNumber(): string
@@ -358,6 +359,9 @@ class ReturnService
                 }
             }
 
+            // 4. Kurangi poin loyalitas pelanggan secara otomatis sesuai sisa transaksi setelah retur
+            $this->loyaltyPointService->deductForSaleReturn($saleReturn, $userId);
+
             ActivityLogger::log(
                 module: 'return',
                 action: 'returned',
@@ -504,6 +508,9 @@ class ReturnService
                     'payment_status' => $newStatus,
                 ]);
             }
+
+            // 4. Kurangi poin loyalitas pelanggan secara otomatis sesuai sisa transaksi setelah retur
+            $this->loyaltyPointService->deductForSaleReturn($saleReturn, $userId);
 
             ActivityLogger::log(
                 module: 'return',

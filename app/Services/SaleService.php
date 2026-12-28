@@ -23,7 +23,8 @@ class SaleService
     public function __construct(
         protected StockService $stockService,
         protected CashService $cashService,
-        protected VoucherService $voucherService
+        protected VoucherService $voucherService,
+        protected LoyaltyPointService $loyaltyPointService
     ) {}
 
     /**
@@ -470,15 +471,9 @@ class SaleService
                 );
             }
 
-            // Reward Customer Points (e.g. 1 point for every 10.000 spent)
+            // Reward Customer Points sesuai pengaturan poin loyalitas (berlaku juga untuk kasbon/hutang)
             if ($customerId) {
-                $customer = Customer::find($customerId);
-                if ($customer) {
-                    $earnedPoints = (int) floor($grandTotal / 10000);
-                    if ($earnedPoints > 0) {
-                        $customer->increment('points', $earnedPoints);
-                    }
-                }
+                $this->loyaltyPointService->awardForSale($sale, $userId);
             }
 
             $extraParts = [];

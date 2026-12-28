@@ -100,9 +100,11 @@
                                 @endif
                             </td>
                             <td class="text-center">
-                                <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill px-3 py-1">
-                                    <i class="bi bi-star-fill me-1"></i>{{ number_format($cust->points) }} Poin
-                                </span>
+                                <a href="{{ route('loyalty-points.index', ['tab' => 'history', 'customer_id' => $cust->id]) }}"
+                                   class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill px-3 py-1 text-decoration-none d-inline-flex align-items-center gap-1"
+                                   title="Klik untuk melihat riwayat poin {{ $cust->name }}">
+                                    <i class="bi bi-star-fill"></i>{{ number_format($cust->points) }} Poin
+                                </a>
                             </td>
                             <td class="text-center">
                                 <a href="{{ route('sales.index', ['search' => $cust->name]) }}"

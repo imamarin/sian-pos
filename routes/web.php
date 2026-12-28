@@ -176,6 +176,14 @@ Route::middleware('auth')->group(function () {
         Route::resource('member-levels', MemberLevelController::class)->except(['create', 'show', 'edit']);
     });
 
+    // Pengaturan & Riwayat Poin Loyalitas
+    Route::get('/loyalty-points', [\App\Http\Controllers\LoyaltyPointController::class, 'index'])
+        ->middleware('permission:customers.manage,settings.manage')
+        ->name('loyalty-points.index');
+    Route::post('/loyalty-points', [\App\Http\Controllers\LoyaltyPointController::class, 'update'])
+        ->middleware('permission:settings.manage')
+        ->name('loyalty-points.update');
+
     // Piutang Pelanggan (Accounts Receivable)
     Route::prefix('receivables')->name('receivables.')->middleware('permission:receivables.manage')->group(function () {
         Route::get('/', [ReceivableController::class, 'index'])->name('index');

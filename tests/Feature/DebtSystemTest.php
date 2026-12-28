@@ -4107,6 +4107,200 @@ class DebtSystemTest extends TestCase
             ->assertStatus(200)
             ->assertHeader('content-type', 'application/pdf');
     }
+
+    public function test_loyalty_points_settings_modes_history_debt_and_auto_return_deduction(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 100, 'selling_price' => 25000, 'cost_price' => 10000]);
+
+        $customer = Customer::create([
+            'code' => 'CUST-LOY-01',
+            'name' => 'Rudi Loyalitas',
+            'phone' => '081788889999',
+            'member_level' => 'regular',
+            'points' => 0,
+            'status' => true,
+        ]);
+
+        // 1. Permission check: kasir can view (read-only) if they have customers.manage, but CANNOT update rules (403)
+        $this->actingAs($kasir)->get(route('loyalty-points.index'))
+            ->assertStatus(200)
+            ->assertSee('Lihat Saja');
+        $this->actingAs($kasir)->post(route('loyalty-points.update'), [
+            'mode' => 'qty',
+            'amount_basis' => 'grand_total',
+            'amount_step' => '10000',
+            'amount_points' => '1',
+            'qty_step' => '1',
+            'qty_points' => '1',
+        ])->assertStatus(403);
+
+        // 2. Settings page & clickable badge on customers index
+        $this->actingAs($admin)->get(route('loyalty-points.index'))
+            ->assertStatus(200)
+            ->assertSee('Pengaturan Poin')
+            ->assertSee('Jumlah Qty Barang');
+
+        $this->actingAs($admin)->get(route('customers.index'))
+            ->assertStatus(200)
+            ->assertSee(route('loyalty-points.index', ['tab' => 'history', 'customer_id' => $customer->id]));
+
+        // 3. Configure Qty mode: every 2 qty = 3 points, enabled=1
+        $this->actingAs($admin)->post(route('loyalty-points.update'), [
+            'enabled' => '1',
+            'mode' => 'qty',
+            'amount_basis' => 'grand_total',
+            'amount_step' => '10000',
+            'amount_points' => '1',
+            'qty_step' => '2',
+            'qty_points' => '3',
+            'min_purchase' => '0',
+        ])->assertRedirect(route('loyalty-points.index', ['tab' => 'settings']));
+
+        // Debt (kasbon/hutang) sale with qty 5 -> floor(5/2) * 3 = 6 points!
+        $resDebt = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 5,
+                'selling_price' => 25000,
+                'subtotal' => 125000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 0,
+            'payment_method' => 'debt',
+        ])->assertStatus(200);
+        $debtSale = Sale::findOrFail($resDebt->json('sale_id'));
+
+        $customer->refresh();
+        $this->assertEquals(6, $customer->points);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $customer->id,
+            'sale_id' => $debtSale->id,
+            'type' => 'earned',
+            'points' => 6,
+            'balance_before' => 0,
+            'balance_after' => 6,
+            'basis_mode' => 'qty',
+        ]);
+
+        // 4. Configure Combined mode: Rp 20.000 => 1 point + 2 qty => 2 points
+        $this->actingAs($admin)->post(route('loyalty-points.update'), [
+            'enabled' => '1',
+            'mode' => 'combined',
+            'amount_basis' => 'grand_total',
+            'amount_step' => '20000',
+            'amount_points' => '1',
+            'qty_step' => '2',
+            'qty_points' => '2',
+            'min_purchase' => '0',
+        ])->assertRedirect(route('loyalty-points.index', ['tab' => 'settings']));
+
+        // Cash sale: 4 qty * 25.000 = 100.000 -> amount: floor(100k/20k)*1 = 5; qty: floor(4/2)*2 = 4 -> +9 points (total 15)
+        $resCash = $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 4,
+                'selling_price' => 25000,
+                'subtotal' => 100000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 100000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+        $cashSale = Sale::findOrFail($resCash->json('sale_id'));
+
+        $customer->refresh();
+        $this->assertEquals(15, $customer->points);
+
+        // 5. Partial return on the earlier debt sale (qty 2 out of 5 returned -> remaining ratio 3/5 = 0.6 -> eligible floor(6*0.6)=3 -> deduct 3 points!)
+        // Notice: even though settings were changed to 'combined', deduction uses the original 'qty' history!
+        $returnService = app(\App\Services\ReturnService::class);
+        $saleReturn1 = $returnService->processSaleReturn([
+            'sale_id' => $debtSale->id,
+            'refund_method' => 'credit',
+            'notes' => 'Retur sebagian 2 qty',
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 2,
+                'item_condition' => 'resellable',
+                'reason' => 'Berubah pikiran',
+            ]],
+        ], $admin->id);
+
+        $customer->refresh();
+        $this->assertEquals(12, $customer->points);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $customer->id,
+            'sale_id' => $debtSale->id,
+            'sale_return_id' => $saleReturn1->id,
+            'type' => 'returned',
+            'points' => -3,
+            'balance_before' => 15,
+            'balance_after' => 12,
+        ]);
+
+        // 6. Full remaining return on debt sale (3 qty left -> deduct remaining 3 points -> balance 9)
+        $returnService->processSaleReturn([
+            'sale_id' => $debtSale->id,
+            'refund_method' => 'credit',
+            'notes' => 'Retur sisa 3 qty',
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 3,
+                'item_condition' => 'resellable',
+                'reason' => 'Retur penuh sisa',
+            ]],
+        ], $admin->id);
+
+        $customer->refresh();
+        $this->assertEquals(9, $customer->points);
+
+        // 7. History tab renders all earned & returned entries
+        $this->actingAs($admin)->get(route('loyalty-points.index', [
+            'tab' => 'history',
+            'customer_id' => $customer->id,
+        ]))
+            ->assertStatus(200)
+            ->assertSee('Rudi Loyalitas')
+            ->assertSee($debtSale->invoice_number)
+            ->assertSee($cashSale->invoice_number)
+            ->assertSee($saleReturn1->return_number)
+            ->assertSee('Kasbon/Hutang');
+
+        // 8. Disabling loyalty points stops awarding points on new sales
+        $this->actingAs($admin)->post(route('loyalty-points.update'), [
+            'mode' => 'amount',
+            'amount_basis' => 'grand_total',
+            'amount_step' => '10000',
+            'amount_points' => '1',
+            'qty_step' => '1',
+            'qty_points' => '1',
+            'min_purchase' => '0',
+        ])->assertRedirect(route('loyalty-points.index', ['tab' => 'settings']));
+
+        $this->actingAs($admin)->postJson(route('pos.checkout'), [
+            'customer_id' => $customer->id,
+            'items' => [[
+                'product_id' => $product->id,
+                'qty' => 1,
+                'selling_price' => 25000,
+                'subtotal' => 25000,
+                'discount' => 0,
+            ]],
+            'tax_percentage' => 0,
+            'paid_amount' => 25000,
+            'payment_method' => 'cash',
+        ])->assertStatus(200);
+
+        $customer->refresh();
+        $this->assertEquals(9, $customer->points);
+    }
 }
 
 
