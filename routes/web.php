@@ -176,13 +176,24 @@ Route::middleware('auth')->group(function () {
         Route::resource('member-levels', MemberLevelController::class)->except(['create', 'show', 'edit']);
     });
 
-    // Pengaturan & Riwayat Poin Loyalitas
+    // Pengaturan, Katalog Reward, Penukaran, Reset & Riwayat Poin Loyalitas
     Route::get('/loyalty-points', [\App\Http\Controllers\LoyaltyPointController::class, 'index'])
-        ->middleware('permission:customers.manage,settings.manage')
+        ->middleware('permission:customers.manage,pos.access,settings.manage')
         ->name('loyalty-points.index');
-    Route::post('/loyalty-points', [\App\Http\Controllers\LoyaltyPointController::class, 'update'])
-        ->middleware('permission:settings.manage')
-        ->name('loyalty-points.update');
+    Route::post('/loyalty-points/redeem', [\App\Http\Controllers\LoyaltyPointController::class, 'redeem'])
+        ->middleware('permission:customers.manage,pos.access,settings.manage')
+        ->name('loyalty-points.redeem');
+    Route::get('/loyalty-points/redemptions/{redemption}/receipt', [\App\Http\Controllers\LoyaltyPointController::class, 'redemptionReceipt'])
+        ->middleware('permission:customers.manage,pos.access,settings.manage')
+        ->name('loyalty-points.redemptions.receipt');
+    Route::middleware('permission:settings.manage')->group(function () {
+        Route::post('/loyalty-points', [\App\Http\Controllers\LoyaltyPointController::class, 'update'])->name('loyalty-points.update');
+        Route::post('/loyalty-points/rewards', [\App\Http\Controllers\LoyaltyPointController::class, 'storeReward'])->name('loyalty-points.rewards.store');
+        Route::put('/loyalty-points/rewards/{reward}', [\App\Http\Controllers\LoyaltyPointController::class, 'updateReward'])->name('loyalty-points.rewards.update');
+        Route::delete('/loyalty-points/rewards/{reward}', [\App\Http\Controllers\LoyaltyPointController::class, 'destroyReward'])->name('loyalty-points.rewards.destroy');
+        Route::post('/loyalty-points/reset-customer/{customer}', [\App\Http\Controllers\LoyaltyPointController::class, 'resetCustomer'])->name('loyalty-points.reset-customer');
+        Route::post('/loyalty-points/reset-bulk', [\App\Http\Controllers\LoyaltyPointController::class, 'resetBulk'])->name('loyalty-points.reset-bulk');
+    });
 
     // Piutang Pelanggan (Accounts Receivable)
     Route::prefix('receivables')->name('receivables.')->middleware('permission:receivables.manage')->group(function () {

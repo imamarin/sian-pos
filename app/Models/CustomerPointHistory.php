@@ -14,6 +14,7 @@ class CustomerPointHistory extends Model
         'customer_id',
         'sale_id',
         'sale_return_id',
+        'point_redemption_id',
         'user_id',
         'type',
         'points',
@@ -54,6 +55,11 @@ class CustomerPointHistory extends Model
     public function saleReturn()
     {
         return $this->belongsTo(SaleReturn::class);
+    }
+
+    public function pointRedemption()
+    {
+        return $this->belongsTo(PointRedemption::class);
     }
 
     public function user()

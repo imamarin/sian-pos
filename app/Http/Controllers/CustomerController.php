@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\MemberLevel;
+use App\Models\PointReward;
+use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -31,7 +33,14 @@ class CustomerController extends Controller
 
         $customers = $query->paginate(10)->withQueryString();
 
-        return view('customers.index', compact('customers', 'memberLevels'));
+        $rewardsQuery = PointReward::with(['product.unit'])
+            ->where('is_active', true)
+            ->orderBy('points_required')
+            ->orderBy('name');
+        BranchContext::applyScope($rewardsQuery, 'branch_id');
+        $pointRewards = $rewardsQuery->get();
+
+        return view('customers.index', compact('customers', 'memberLevels', 'pointRewards'));
     }
 
     public function store(Request $request)

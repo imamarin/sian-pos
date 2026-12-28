@@ -4,10 +4,16 @@ namespace App\Services;
 
 use App\Models\Customer;
 use App\Models\CustomerPointHistory;
+use App\Models\PointRedemption;
+use App\Models\PointReward;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\Setting;
+use App\Support\ActivityLogger;
 use App\Support\BranchContext;
+use Carbon\Carbon;
+use Exception;
+use Illuminate\Support\Facades\DB;
 
 class LoyaltyPointService
 {
@@ -17,6 +23,10 @@ class LoyaltyPointService
 
     public const BASIS_GRAND_TOTAL = 'grand_total';
     public const BASIS_PRODUCT_NET_SALES = 'product_net_sales';
+
+    public function __construct(
+        protected StockService $stockService
+    ) {}
 
     /**
      * Ambil konfigurasi pengaturan poin loyalitas dari tabel settings.
@@ -288,5 +298,258 @@ class LoyaltyPointService
             'basis_qty' => round($thisReturnQty, 3),
             'description' => "Pengurangan poin otomatis Retur #{$saleReturn->return_number} (Nota #{$sale->invoice_number})",
         ]);
+    }
+
+    /**
+     * Generate nomor bukti penukaran poin unik, mis. RDM-20261228-0001.
+     */
+    public function generateRedemptionNumber(): string
+    {
+        $date = Carbon::now()->format('Ymd');
+        $count = PointRedemption::whereDate('created_at', Carbon::today())->count() + 1;
+        $number = 'RDM-' . $date . '-' . str_pad((string) $count, 4, '0', STR_PAD_LEFT);
+
+        while (PointRedemption::where('redemption_number', $number)->exists()) {
+            $count++;
+            $number = 'RDM-' . $date . '-' . str_pad((string) $count, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $number;
+    }
+
+    /**
+     * Tukar poin pelanggan dengan reward katalog (atomik: potong poin, kuota, dan stok produk bila terhubung).
+     *
+     * @throws Exception
+     */
+    public function redeemReward(
+        Customer $customer,
+        PointReward $reward,
+        int $quantity = 1,
+        ?int $userId = null,
+        ?string $notes = null
+    ): PointRedemption {
+        if ($quantity < 1) {
+            throw new Exception('Jumlah penukaran reward minimal 1.');
+        }
+
+        return DB::transaction(function () use ($customer, $reward, $quantity, $userId, $notes) {
+            $lockedReward = PointReward::where('id', $reward->id)->lockForUpdate()->firstOrFail();
+            $lockedCustomer = Customer::where('id', $customer->id)->lockForUpdate()->firstOrFail();
+
+            if (!$lockedReward->is_active) {
+                throw new Exception("Reward '{$lockedReward->name}' sedang nonaktif dan tidak dapat ditukar.");
+            }
+
+            if ($lockedReward->quota_remaining !== null && $lockedReward->quota_remaining < $quantity) {
+                throw new Exception("Sisa kuota reward '{$lockedReward->name}' tidak mencukupi (tersisa: {$lockedReward->quota_remaining}).");
+            }
+
+            $pointsUsed = (int) $lockedReward->points_required * $quantity;
+            $balanceBefore = (int) $lockedCustomer->points;
+
+            if ($balanceBefore < $pointsUsed) {
+                throw new Exception("Saldo poin {$lockedCustomer->name} tidak mencukupi. Dimiliki: {$balanceBefore} poin, dibutuhkan: {$pointsUsed} poin.");
+            }
+
+            $branchId = BranchContext::operationalBranchId();
+            $redemptionNumber = $this->generateRedemptionNumber();
+            $totalProductQty = $lockedReward->product_id
+                ? round((float) $lockedReward->product_qty * $quantity, 3)
+                : 0.0;
+
+            $redemption = PointRedemption::create([
+                'branch_id' => $branchId,
+                'redemption_number' => $redemptionNumber,
+                'customer_id' => $lockedCustomer->id,
+                'point_reward_id' => $lockedReward->id,
+                'reward_name' => $lockedReward->name,
+                'product_id' => $lockedReward->product_id,
+                'product_qty' => $totalProductQty,
+                'quantity' => $quantity,
+                'points_used' => $pointsUsed,
+                'user_id' => $userId,
+                'redeemed_at' => Carbon::now(),
+                'notes' => $notes ? trim($notes) : null,
+            ]);
+
+            // Potong stok produk otomatis bila reward terhubung ke produk toko
+            if ($lockedReward->product_id && $totalProductQty > 0) {
+                $this->stockService->recordMovement(
+                    product: (int) $lockedReward->product_id,
+                    type: 'adjustment',
+                    qtyIn: 0,
+                    qtyOut: $totalProductQty,
+                    userId: $userId,
+                    refType: PointRedemption::class,
+                    refId: $redemption->id,
+                    notes: "Penukaran Poin Reward #{$redemptionNumber} — {$lockedReward->name} ({$lockedCustomer->name})"
+                );
+            }
+
+            // Kurangi kuota reward bila dibatasi
+            if ($lockedReward->quota_remaining !== null) {
+                $lockedReward->quota_remaining = max(0, $lockedReward->quota_remaining - $quantity);
+                $lockedReward->save();
+            }
+
+            // Kurangi saldo poin pelanggan
+            $balanceAfter = $balanceBefore - $pointsUsed;
+            $lockedCustomer->points = $balanceAfter;
+            $lockedCustomer->save();
+
+            $qtyLabel = $quantity > 1 ? " x{$quantity}" : '';
+            $desc = "Penukaran poin: {$lockedReward->name}{$qtyLabel} (#{$redemptionNumber})";
+            if ($notes) {
+                $desc .= " — {$notes}";
+            }
+
+            CustomerPointHistory::create([
+                'branch_id' => $branchId,
+                'customer_id' => $lockedCustomer->id,
+                'point_redemption_id' => $redemption->id,
+                'user_id' => $userId,
+                'type' => 'redeemed',
+                'points' => -$pointsUsed,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $balanceAfter,
+                'basis_mode' => null,
+                'basis_amount' => 0,
+                'basis_qty' => $totalProductQty,
+                'description' => $desc,
+            ]);
+
+            ActivityLogger::log(
+                module: 'customer',
+                action: 'updated',
+                description: "Penukaran {$pointsUsed} poin oleh {$lockedCustomer->name} untuk reward '{$lockedReward->name}'{$qtyLabel} (#{$redemptionNumber})",
+                subject: $redemption,
+                newValues: [
+                    'redemption_number' => $redemptionNumber,
+                    'customer' => $lockedCustomer->name,
+                    'reward' => $lockedReward->name,
+                    'quantity' => $quantity,
+                    'points_used' => $pointsUsed,
+                    'product_qty_deducted' => $totalProductQty,
+                    'balance_after' => $balanceAfter,
+                ],
+                branchId: $branchId
+            );
+
+            return $redemption->load(['customer', 'product.unit', 'user']);
+        });
+    }
+
+    /**
+     * Reset saldo poin 1 pelanggan menjadi 0 sambil mencatat histori audit.
+     */
+    public function resetCustomerPoints(Customer $customer, string $reason, ?int $userId = null): ?CustomerPointHistory
+    {
+        return DB::transaction(function () use ($customer, $reason, $userId) {
+            $lockedCustomer = Customer::where('id', $customer->id)->lockForUpdate()->firstOrFail();
+            $balanceBefore = (int) $lockedCustomer->points;
+            if ($balanceBefore <= 0) {
+                return null;
+            }
+
+            $lockedCustomer->points = 0;
+            $lockedCustomer->save();
+
+            $branchId = BranchContext::operationalBranchId();
+            $history = CustomerPointHistory::create([
+                'branch_id' => $branchId,
+                'customer_id' => $lockedCustomer->id,
+                'user_id' => $userId,
+                'type' => 'reset',
+                'points' => -$balanceBefore,
+                'balance_before' => $balanceBefore,
+                'balance_after' => 0,
+                'description' => "Reset poin pelanggan: {$reason}",
+            ]);
+
+            ActivityLogger::log(
+                module: 'customer',
+                action: 'updated',
+                description: "Reset poin pelanggan {$lockedCustomer->name} ({$balanceBefore} → 0): {$reason}",
+                subject: $lockedCustomer,
+                oldValues: ['points' => $balanceBefore],
+                newValues: ['points' => 0, 'reason' => $reason],
+                branchId: $branchId
+            );
+
+            return $history;
+        });
+    }
+
+    /**
+     * Reset saldo poin massal (semua pelanggan atau per level member) sambil mencatat histori per pelanggan.
+     *
+     * @return array{affected_customers: int, total_points_reset: int}
+     */
+    public function resetBulkPoints(?string $memberLevel, string $reason, ?int $userId = null): array
+    {
+        return DB::transaction(function () use ($memberLevel, $reason, $userId) {
+            $query = Customer::where('points', '>', 0)->lockForUpdate();
+
+            $levelLabel = 'Semua Level Member';
+            if ($memberLevel !== null && $memberLevel !== '') {
+                $normalized = strtolower(trim($memberLevel));
+                $matchLevels = [$normalized];
+                if ($normalized === 'reseller') {
+                    $matchLevels[] = 'silver';
+                } elseif ($normalized === 'dapur') {
+                    $matchLevels[] = 'gold';
+                }
+                $query->whereIn(DB::raw('LOWER(member_level)'), $matchLevels);
+                $levelLabel = 'Level ' . ucfirst($normalized);
+            }
+
+            $customers = $query->get();
+            if ($customers->isEmpty()) {
+                return ['affected_customers' => 0, 'total_points_reset' => 0];
+            }
+
+            $branchId = BranchContext::operationalBranchId();
+            $totalPointsReset = 0;
+
+            ActivityLogger::withoutLogging(function () use ($customers, $branchId, $userId, $reason, &$totalPointsReset) {
+                foreach ($customers as $cust) {
+                    $balanceBefore = (int) $cust->points;
+                    $totalPointsReset += $balanceBefore;
+
+                    $cust->points = 0;
+                    $cust->save();
+
+                    CustomerPointHistory::create([
+                        'branch_id' => $branchId,
+                        'customer_id' => $cust->id,
+                        'user_id' => $userId,
+                        'type' => 'reset',
+                        'points' => -$balanceBefore,
+                        'balance_before' => $balanceBefore,
+                        'balance_after' => 0,
+                        'description' => "Reset poin massal: {$reason}",
+                    ]);
+                }
+            });
+
+            ActivityLogger::log(
+                module: 'customer',
+                action: 'updated',
+                description: "Reset poin massal ({$levelLabel}): {$customers->count()} pelanggan, total {$totalPointsReset} poin di-reset. Alasan: {$reason}",
+                newValues: [
+                    'member_level' => $memberLevel ?: 'all',
+                    'affected_customers' => $customers->count(),
+                    'total_points_reset' => $totalPointsReset,
+                    'reason' => $reason,
+                ],
+                branchId: $branchId
+            );
+
+            return [
+                'affected_customers' => $customers->count(),
+                'total_points_reset' => $totalPointsReset,
+            ];
+        });
     }
 }

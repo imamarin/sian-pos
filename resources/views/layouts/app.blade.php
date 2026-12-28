@@ -635,9 +635,9 @@
                 <i class="bi bi-award-fill"></i> Level Member
             </a>
             @endif
-            @if($u->hasPermission(['customers.manage', 'settings.manage']))
+            @if($u->hasPermission(['customers.manage', 'pos.access', 'settings.manage']))
             <a href="{{ route('loyalty-points.index') }}" class="nav-link-custom {{ request()->routeIs('loyalty-points.*') ? 'active' : '' }}">
-                <i class="bi bi-star-fill"></i> Pengaturan Poin
+                <i class="bi bi-star-fill"></i> Poin &amp; Reward
             </a>
             @endif
             @if($u->hasPermission('receivables.manage'))

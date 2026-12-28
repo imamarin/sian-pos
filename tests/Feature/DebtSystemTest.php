@@ -4124,8 +4124,8 @@ class DebtSystemTest extends TestCase
             'status' => true,
         ]);
 
-        // 1. Permission check: kasir can view (read-only) if they have customers.manage, but CANNOT update rules (403)
-        $this->actingAs($kasir)->get(route('loyalty-points.index'))
+        // 1. Permission check: kasir can view (read-only) settings tab if they have customers.manage/pos.access, but CANNOT update rules (403)
+        $this->actingAs($kasir)->get(route('loyalty-points.index', ['tab' => 'settings']))
             ->assertStatus(200)
             ->assertSee('Lihat Saja');
         $this->actingAs($kasir)->post(route('loyalty-points.update'), [
@@ -4300,6 +4300,163 @@ class DebtSystemTest extends TestCase
 
         $customer->refresh();
         $this->assertEquals(9, $customer->points);
+    }
+
+    public function test_point_reward_redemption_stock_deduction_receipt_and_single_bulk_reset(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 20, 'selling_price' => 30000, 'cost_price' => 15000]);
+
+        $custReseller = Customer::create([
+            'code' => 'CUST-RDM-01',
+            'name' => 'Ayu Penukar Poin',
+            'phone' => '081800001111',
+            'member_level' => 'reseller',
+            'points' => 100,
+            'status' => true,
+        ]);
+        $custRegular = Customer::create([
+            'code' => 'CUST-RDM-02',
+            'name' => 'Bima Regular Poin',
+            'phone' => '081800002222',
+            'member_level' => 'regular',
+            'points' => 45,
+            'status' => true,
+        ]);
+
+        // 1. Kasir CANNOT create/edit/delete rewards or reset points (403)
+        $this->actingAs($kasir)->post(route('loyalty-points.rewards.store'), [
+            'name' => 'Reward Ilegal',
+            'points_required' => 10,
+        ])->assertStatus(403);
+        $this->actingAs($kasir)->post(route('loyalty-points.reset-customer', $custReseller->id), [
+            'reason' => 'Coba reset',
+        ])->assertStatus(403);
+        $this->actingAs($kasir)->post(route('loyalty-points.reset-bulk'), [
+            'reason' => 'Coba reset massal',
+            'confirm_reset' => 'RESET',
+        ])->assertStatus(403);
+
+        // 2. Admin creates a product-linked reward (20 pts = 2 qty product, quota 3)
+        $this->actingAs($admin)->post(route('loyalty-points.rewards.store'), [
+            'name' => 'Gratis 2 Pcs Produk',
+            'points_required' => 20,
+            'product_id' => $product->id,
+            'product_qty' => 2,
+            'quota_remaining' => 3,
+            'description' => 'Potong stok otomatis',
+            'is_active' => '1',
+        ])->assertRedirect(route('loyalty-points.index', ['tab' => 'rewards']));
+
+        $reward = \App\Models\PointReward::where('name', 'Gratis 2 Pcs Produk')->firstOrFail();
+
+        // 3. Kasir CAN view rewards catalog & redeem reward (qty 2 => 40 pts, 4 product stock, quota 1 left)
+        $this->actingAs($kasir)->get(route('loyalty-points.index'))
+            ->assertStatus(200)
+            ->assertSee('Gratis 2 Pcs Produk');
+
+        $redeemRes = $this->actingAs($kasir)->from(route('customers.index'))
+            ->post(route('loyalty-points.redeem'), [
+                'customer_id' => $custReseller->id,
+                'point_reward_id' => $reward->id,
+                'quantity' => 2,
+                'notes' => 'Diambil di kasir',
+            ]);
+        $redeemRes->assertRedirect(route('customers.index'));
+        $receiptUrl = session('last_redemption_receipt_url');
+        $this->assertNotEmpty($receiptUrl);
+
+        $custReseller->refresh();
+        $product->refresh();
+        $reward->refresh();
+        $this->assertEquals(60, $custReseller->points);
+        $this->assertEquals(16.0, (float) $product->stock);
+        $this->assertEquals(1, $reward->quota_remaining);
+
+        $redemption = \App\Models\PointRedemption::where('customer_id', $custReseller->id)->firstOrFail();
+        $this->assertEquals(40, $redemption->points_used);
+        $this->assertEquals(4.0, (float) $redemption->product_qty);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $custReseller->id,
+            'point_redemption_id' => $redemption->id,
+            'type' => 'redeemed',
+            'points' => -40,
+            'balance_before' => 100,
+            'balance_after' => 60,
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'reference_type' => \App\Models\PointRedemption::class,
+            'reference_id' => $redemption->id,
+            'qty_out' => 4,
+        ]);
+
+        // Printable receipt renders cleanly for kasir
+        $this->actingAs($kasir)->get($receiptUrl)
+            ->assertStatus(200)
+            ->assertSee('BUKTI PENUKARAN POIN LOYALITAS')
+            ->assertSee($redemption->redemption_number)
+            ->assertSee('Ayu Penukar Poin')
+            ->assertSee('Gratis 2 Pcs Produk');
+
+        // 4. Attempting to redeem more than remaining quota (2 > 1) is blocked
+        $this->actingAs($kasir)->from(route('customers.index'))
+            ->post(route('loyalty-points.redeem'), [
+                'customer_id' => $custReseller->id,
+                'point_reward_id' => $reward->id,
+                'quantity' => 2,
+            ])->assertSessionHas('error');
+        $this->assertEquals(60, $custReseller->fresh()->points);
+
+        // 5. Customers page shows Redeem button for kasir, Reset button ONLY for admin
+        $this->actingAs($kasir)->get(route('customers.index'))
+            ->assertStatus(200)
+            ->assertSee('openCustomerRedeemModal(this)', false)
+            ->assertDontSee('openCustomerResetPointModal(this)', false);
+        $this->actingAs($admin)->get(route('customers.index'))
+            ->assertStatus(200)
+            ->assertSee('openCustomerRedeemModal(this)', false)
+            ->assertSee('openCustomerResetPointModal(this)', false);
+
+        // 6. Admin resets single customer (Ayu: 60 -> 0)
+        $this->actingAs($admin)->from(route('customers.index'))
+            ->post(route('loyalty-points.reset-customer', $custReseller->id), [
+                'reason' => 'Koreksi saldo akhir bulan',
+            ])->assertRedirect(route('customers.index'));
+
+        $this->assertEquals(0, $custReseller->fresh()->points);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $custReseller->id,
+            'type' => 'reset',
+            'points' => -60,
+            'balance_before' => 60,
+            'balance_after' => 0,
+        ]);
+
+        // 7. Admin bulk resets remaining regular customers (Bima: 45 -> 0)
+        $this->actingAs($admin)->post(route('loyalty-points.reset-bulk'), [
+            'member_level' => 'regular',
+            'reason' => 'Reset tahunan level regular',
+            'confirm_reset' => 'RESET',
+        ])->assertRedirect(route('loyalty-points.index', ['tab' => 'history']));
+
+        $this->assertEquals(0, $custRegular->fresh()->points);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $custRegular->id,
+            'type' => 'reset',
+            'points' => -45,
+            'balance_before' => 45,
+            'balance_after' => 0,
+        ]);
+
+        // 8. History tab displays redeemed & reset badges and KPIs cleanly
+        $this->actingAs($admin)->get(route('loyalty-points.index', ['tab' => 'history']))
+            ->assertStatus(200)
+            ->assertSee('Penukaran')
+            ->assertSee('Reset')
+            ->assertSee($redemption->redemption_number);
     }
 }
 
