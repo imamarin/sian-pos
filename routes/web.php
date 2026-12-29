@@ -171,6 +171,11 @@ Route::middleware('auth')->group(function () {
     });
 
     // Pelanggan, Level Member & Retur
+    Route::middleware('permission:customers.manage')->group(function () {
+        Route::get('/customers/export/excel', [CustomerController::class, 'exportExcel'])->name('customers.export.excel');
+        Route::get('/customers/import/template', [CustomerController::class, 'downloadImportTemplate'])->name('customers.import.template');
+        Route::post('/customers/import', [CustomerController::class, 'importExcel'])->name('customers.import');
+    });
     Route::middleware('permission:customers.manage,pos.access')->group(function () {
         Route::resource('customers', CustomerController::class);
         Route::resource('member-levels', MemberLevelController::class)->except(['create', 'show', 'edit']);

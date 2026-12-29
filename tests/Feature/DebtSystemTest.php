@@ -4458,6 +4458,135 @@ class DebtSystemTest extends TestCase
             ->assertSee('Reset')
             ->assertSee($redemption->redemption_number);
     }
+
+    public function test_customer_excel_export_template_and_import_xlsx_and_csv(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+
+        // 1. Index page displays Export Excel, Import Excel & modal
+        $this->actingAs($admin)->get(route('customers.index'))
+            ->assertStatus(200)
+            ->assertSee('Export Excel')
+            ->assertSee('Import Excel')
+            ->assertSee('id="importCustomersModal"', false)
+            ->assertSee(route('customers.export.excel'))
+            ->assertSee(route('customers.import.template'));
+
+        // 2. Download template .xlsx (valid 2-sheet OpenXML workbook)
+        $tplRes = $this->actingAs($admin)->get(route('customers.import.template'));
+        $tplRes->assertStatus(200);
+        $tplZip = new \ZipArchive();
+        $this->assertTrue($tplZip->open($tplRes->getFile()->getPathname()) === true);
+        $tplSheet1 = (string) $tplZip->getFromName('xl/worksheets/sheet1.xml');
+        $tplSheet2 = (string) $tplZip->getFromName('xl/worksheets/sheet2.xml');
+        $tplZip->close();
+        $this->assertStringContainsString('Nama Pelanggan', $tplSheet1);
+        $this->assertStringContainsString('Level Member', $tplSheet1);
+        $this->assertStringContainsString('PETUNJUK PENGISIAN', $tplSheet2);
+
+        // 3. Import .xlsx (simulating Apple Numbers prepending "Export Summary" sheet)
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'cust_imp_') . '.xlsx';
+        app(\App\Services\ExcelExportService::class)->buildXlsxFile($tmpXlsx, [
+            [
+                'name' => 'Export Summary',
+                'headers' => ['Numbers Sheet Name', 'Excel Worksheet Name'],
+                'rows' => [['Template Pelanggan', 'Template Pelanggan']],
+            ],
+            [
+                'name' => 'Template Pelanggan',
+                'title' => 'TEMPLATE IMPORT DATA PELANGGAN',
+                'subtitle' => 'Uji Import',
+                'headers' => ['Kode Pelanggan', 'Nama Pelanggan', 'No. WhatsApp / HP', 'Email', 'Alamat', 'Level Member', 'Poin Loyalitas', 'Status'],
+                'rows' => [
+                    ['CUST-IMP-01', 'Nadia Import Member', '81234560001', 'nadia@example.com', 'Jl. Melati 1', 'Reseller', 30, 'Aktif'],
+                    ['', 'Eko Auto Kode', '08135550002', '', 'Jl. Mawar 2', 'DPR', 0, 'Aktif'],
+                    ['', '', '08111111111', '', '', 'Regular', 0, 'Aktif'], // invalid: missing name
+                    ['CUST-BADMAIL', 'Salah Email', '08122223333', 'bukan-email', '', 'Regular', 0, 'Aktif'],
+                ],
+            ],
+        ]);
+
+        $uploadedXlsx = new \Illuminate\Http\UploadedFile(
+            $tmpXlsx,
+            'pelanggan-numbers.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            null,
+            true
+        );
+
+        $this->actingAs($admin)->post(route('customers.import'), [
+            'file' => $uploadedXlsx,
+            'duplicate_mode' => 'skip',
+        ])->assertRedirect(route('customers.index'));
+
+        $result = session('import_result');
+        $this->assertNotNull($result);
+        $this->assertEquals(2, $result['created']);
+        $this->assertEquals(2, $result['failed']);
+
+        $nadia = Customer::where('code', 'CUST-IMP-01')->firstOrFail();
+        $this->assertEquals('Nadia Import Member', $nadia->name);
+        $this->assertEquals('081234560001', $nadia->phone); // leading 0 restored!
+        $this->assertEquals('reseller', $nadia->member_level);
+        $this->assertEquals(30, $nadia->points);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $nadia->id,
+            'type' => 'adjustment',
+            'points' => 30,
+            'balance_after' => 30,
+        ]);
+
+        $eko = Customer::where('name', 'Eko Auto Kode')->firstOrFail();
+        $this->assertEquals('dapur', $eko->member_level);
+        $this->assertStringStartsWith('DPR-', $eko->code);
+
+        // 4. Re-import in skip mode skips existing code & phone
+        $uploadedSkip = new \Illuminate\Http\UploadedFile($tmpXlsx, 'skip.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+        $this->actingAs($admin)->post(route('customers.import'), [
+            'file' => $uploadedSkip,
+            'duplicate_mode' => 'skip',
+        ])->assertRedirect(route('customers.index'));
+        $this->assertEquals(2, session('import_result')['skipped']);
+
+        // 5. Import CSV (BOM + semicolon) in update mode WITH points adjustment
+        $tmpCsv = tempnam(sys_get_temp_dir(), 'cust_csv_') . '.csv';
+        $csvContent = "\xEF\xBB\xBFKode Pelanggan;Nama Pelanggan;No. WhatsApp / HP;Level Member;Poin Loyalitas;Status\n"
+            . "CUST-IMP-01;Nadia Reseller VIP;081234560001;Dapur;75;Aktif\n";
+        file_put_contents($tmpCsv, $csvContent);
+
+        $uploadedCsv = new \Illuminate\Http\UploadedFile($tmpCsv, 'update.csv', 'text/csv', null, true);
+        $this->actingAs($admin)->post(route('customers.import'), [
+            'file' => $uploadedCsv,
+            'duplicate_mode' => 'update',
+            'update_points_on_existing' => '1',
+        ])->assertRedirect(route('customers.index'));
+
+        $this->assertEquals(1, session('import_result')['updated']);
+        $nadia->refresh();
+        $this->assertEquals('Nadia Reseller VIP', $nadia->name);
+        $this->assertEquals('dapur', $nadia->member_level);
+        $this->assertEquals(75, $nadia->points);
+        $this->assertDatabaseHas('customer_point_histories', [
+            'customer_id' => $nadia->id,
+            'type' => 'adjustment',
+            'points' => 45,
+            'balance_before' => 30,
+            'balance_after' => 75,
+        ]);
+
+        // 6. Export Excel with level filter returns valid .xlsx containing Nadia (dapur) & excluding unrelated
+        $expRes = $this->actingAs($admin)->get(route('customers.export.excel', ['member_level' => 'dapur']));
+        $expRes->assertStatus(200);
+        $expZip = new \ZipArchive();
+        $this->assertTrue($expZip->open($expRes->getFile()->getPathname()) === true);
+        $expSheet = (string) $expZip->getFromName('xl/worksheets/sheet1.xml');
+        $expZip->close();
+        $this->assertStringContainsString('Nadia Reseller VIP', $expSheet);
+        $this->assertStringContainsString('Eko Auto Kode', $expSheet);
+
+        @unlink($tmpXlsx);
+        @unlink($tmpCsv);
+    }
 }
 
 
