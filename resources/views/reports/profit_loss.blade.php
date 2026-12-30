@@ -306,24 +306,26 @@
                         </td>
                     </tr>
 
-                    <!-- Informasi Penyewaan Alat Grill (Terpisah, tidak mengubah Laba Kotor) -->
-                    <tr class="table-light">
-                        <td class="text-dark">
-                            <i class="bi bi-fire text-danger me-1 d-print-none"></i>
-                            <strong>PENDAPATAN SEWA ALAT GRILL &amp; JASA</strong>
-                            <span class="text-muted small">(Informasi terpisah, tidak mengubah Laba Kotor &bull; Sewa: Rp {{ number_format($profitLoss['rental_equipment_income'] ?? 0, 0, ',', '.') }} | Jasa: Rp {{ number_format($profitLoss['rental_service_income'] ?? 0, 0, ',', '.') }} | Denda: Rp {{ number_format($profitLoss['rental_penalty_income'] ?? 0, 0, ',', '.') }})</span>
-                            @if(($profitLoss['rental_count'] ?? 0) > 0)
-                                <a href="{{ route('rentals.report', ['period' => 'custom', 'start_date' => $start->format('Y-m-d'), 'end_date' => $end->format('Y-m-d')]) }}"
-                                   class="badge bg-danger-subtle text-danger border border-danger-subtle text-decoration-none ms-1 d-print-none"
-                                   title="Lihat Laporan Penyewaan Grill pada periode ini">
-                                    {{ $profitLoss['rental_count'] }} Sewa <i class="bi bi-box-arrow-up-right ms-1"></i>
-                                </a>
-                            @endif
-                        </td>
-                        <td class="text-end fw-bold {{ ($profitLoss['rental_total_non_sales'] ?? 0) > 0 ? 'text-danger' : 'text-muted' }}">
-                            Rp {{ number_format($profitLoss['rental_total_non_sales'] ?? 0, 0, ',', '.') }}
-                        </td>
-                    </tr>
+                    @if(config('features.grill_rental', false))
+                        <!-- Informasi Penyewaan Alat Grill (Terpisah, tidak mengubah Laba Kotor) -->
+                        <tr class="table-light">
+                            <td class="text-dark">
+                                <i class="bi bi-fire text-danger me-1 d-print-none"></i>
+                                <strong>PENDAPATAN SEWA ALAT GRILL &amp; JASA</strong>
+                                <span class="text-muted small">(Informasi terpisah, tidak mengubah Laba Kotor &bull; Sewa: Rp {{ number_format($profitLoss['rental_equipment_income'] ?? 0, 0, ',', '.') }} | Jasa: Rp {{ number_format($profitLoss['rental_service_income'] ?? 0, 0, ',', '.') }} | Denda: Rp {{ number_format($profitLoss['rental_penalty_income'] ?? 0, 0, ',', '.') }})</span>
+                                @if(($profitLoss['rental_count'] ?? 0) > 0)
+                                    <a href="{{ route('rentals.report', ['period' => 'custom', 'start_date' => $start->format('Y-m-d'), 'end_date' => $end->format('Y-m-d')]) }}"
+                                       class="badge bg-danger-subtle text-danger border border-danger-subtle text-decoration-none ms-1 d-print-none"
+                                       title="Lihat Laporan Penyewaan Grill pada periode ini">
+                                        {{ $profitLoss['rental_count'] }} Sewa <i class="bi bi-box-arrow-up-right ms-1"></i>
+                                    </a>
+                                @endif
+                            </td>
+                            <td class="text-end fw-bold {{ ($profitLoss['rental_total_non_sales'] ?? 0) > 0 ? 'text-danger' : 'text-muted' }}">
+                                Rp {{ number_format($profitLoss['rental_total_non_sales'] ?? 0, 0, ',', '.') }}
+                            </td>
+                        </tr>
+                    @endif
                 </tbody>
             </table>
         </div>

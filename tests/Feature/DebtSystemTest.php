@@ -4731,8 +4731,17 @@ class DebtSystemTest extends TestCase
         $this->assertEquals(20000.0, $pl['rental_penalty_income']);
         $this->assertEquals(170000.0, $pl['rental_total_non_sales']);
 
+        // By default grill rental UI is hidden behind config('features.grill_rental') = false
         $this->actingAs($admin)->get(route('reports.profit-loss', ['period' => 'today']))
             ->assertStatus(200)
+            ->assertDontSee('Penyewaan Grill')
+            ->assertDontSee('PENDAPATAN SEWA ALAT GRILL');
+
+        // When enabled via feature flag, P&L displays the separate rental info row
+        config(['features.grill_rental' => true]);
+        $this->actingAs($admin)->get(route('reports.profit-loss', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertSee('Penyewaan Grill')
             ->assertSee('PENDAPATAN SEWA ALAT GRILL')
             ->assertSee('Rp 170.000');
 

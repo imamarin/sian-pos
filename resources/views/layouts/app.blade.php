@@ -657,8 +657,8 @@
             @endif
             @endif
 
-            <!-- Nav: Penyewaan Grill -->
-            @if($u->hasPermission(['pos.access', 'customers.manage', 'settings.manage', 'reports.finance']))
+            {{-- Nav: Penyewaan Grill (sementara disembunyikan via config('features.grill_rental')) --}}
+            @if(config('features.grill_rental', false) && $u->hasPermission(['pos.access', 'customers.manage', 'settings.manage', 'reports.finance']))
             <div class="sidebar-heading">Penyewaan Grill</div>
             <a href="{{ route('rentals.index') }}" class="nav-link-custom {{ request()->routeIs('rentals.index', 'rentals.create', 'rentals.show', 'rentals.receipt') ? 'active' : '' }}">
                 <i class="bi bi-calendar2-check-fill"></i> Transaksi Sewa
