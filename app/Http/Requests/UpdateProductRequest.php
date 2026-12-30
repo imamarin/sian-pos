@@ -40,6 +40,11 @@ class UpdateProductRequest extends FormRequest
             $cleanMemberPrices['dapur'] = (float) $priceGold;
         }
 
+        $stockRaw = $this->stock;
+        $normalizedStock = $stockRaw !== null && $stockRaw !== ''
+            ? str_replace(',', '.', str_replace(' ', '', (string) $stockRaw))
+            : null;
+
         $this->merge([
             'cost_price' => $this->cost_price !== null ? str_replace(['.', 'Rp', ' '], '', (string) $this->cost_price) : null,
             'selling_price' => $this->selling_price !== null ? str_replace(['.', 'Rp', ' '], '', (string) $this->selling_price) : null,
@@ -48,6 +53,7 @@ class UpdateProductRequest extends FormRequest
             'price_gold' => $priceGold,
             'price_platinum' => !empty($this->price_platinum) ? str_replace(['.', 'Rp', ' '], '', (string) $this->price_platinum) : null,
             'member_prices' => $cleanMemberPrices,
+            'stock' => $normalizedStock,
         ]);
     }
 
@@ -70,6 +76,7 @@ class UpdateProductRequest extends FormRequest
             'price_platinum' => ['nullable', 'numeric', 'min:0'],
             'member_prices' => ['nullable', 'array'],
             'member_prices.*' => ['nullable', 'numeric', 'min:0'],
+            'stock' => ['nullable', 'numeric', 'min:0'],
             'min_stock' => ['required', 'integer', 'min:0'],
             'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:2048'],
             'discount_type' => ['nullable', 'string', 'in:fixed,percentage'],

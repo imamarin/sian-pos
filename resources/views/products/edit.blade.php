@@ -125,9 +125,17 @@
                 </div>
 
                 <div class="col-12 col-md-6">
-                    <label class="form-label small fw-semibold">Stok Saat Ini (Hanya Lihat)</label>
-                    <input type="text" class="form-control bg-light" value="{{ $product->stock }} {{ $product->unit?->short_name }}" disabled>
-                    <small class="text-muted" style="font-size: 0.75rem;">Untuk mengubah stok, gunakan fitur <a href="{{ route('stock-opnames.index') }}">Stok Opname</a> atau <a href="{{ route('purchases.create') }}">Pembelian</a></small>
+                    <label class="form-label small fw-semibold">Stok Saat Ini <span class="text-danger">*</span></label>
+                    <div class="input-group">
+                        <input type="number" step="any" min="0" name="stock" class="form-control @error('stock') is-invalid @enderror" value="{{ old('stock', (float) $product->stock) }}" required>
+                        @if($product->unit?->short_name)
+                            <span class="input-group-text bg-light text-muted">{{ $product->unit->short_name }}</span>
+                        @endif
+                    </div>
+                    @error('stock')
+                        <div class="text-danger small mt-1">{{ $message }}</div>
+                    @enderror
+                    <small class="text-muted" style="font-size: 0.75rem;">Perubahan stok otomatis tercatat di <a href="{{ route('stocks.history') }}">Histori Keluar Masuk</a> sebagai penyesuaian (adjustment).</small>
                 </div>
 
                 <div class="col-12 col-md-6">

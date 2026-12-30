@@ -4746,6 +4746,58 @@ class DebtSystemTest extends TestCase
             ->assertStatus(200)
             ->assertHeader('content-type', 'application/pdf');
     }
+
+    public function test_product_edit_stock_is_editable_and_logs_adjustment_movement(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 10]);
+
+        // Edit page renders editable stock input
+        $this->actingAs($admin)->get(route('products.edit', $product->id))
+            ->assertStatus(200)
+            ->assertSee('name="stock"', false)
+            ->assertDontSee('Stok Saat Ini (Hanya Lihat)');
+
+        // Update stock to decimal 15.5 -> updates product & records stock_movement adjustment (+5.5)
+        $this->actingAs($admin)->put(route('products.update', $product->id), [
+            'category_id' => $product->category_id,
+            'unit_id' => $product->unit_id,
+            'sku' => $product->sku,
+            'barcode' => $product->barcode,
+            'name' => $product->name,
+            'cost_price' => (float) $product->cost_price,
+            'selling_price' => (float) $product->selling_price,
+            'stock' => '15.5',
+            'min_stock' => (int) $product->min_stock,
+            'status' => '1',
+        ])->assertRedirect(route('products.index'));
+
+        $this->assertEquals(15.5, (float) $product->fresh()->stock);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'type' => 'adjustment',
+            'qty_in' => 5.5,
+            'stock_before' => 10,
+            'stock_after' => 15.5,
+        ]);
+
+        // Updating without changing stock does NOT create another movement
+        $countBefore = \App\Models\StockMovement::where('product_id', $product->id)->count();
+        $this->actingAs($admin)->put(route('products.update', $product->id), [
+            'category_id' => $product->category_id,
+            'unit_id' => $product->unit_id,
+            'sku' => $product->sku,
+            'barcode' => $product->barcode,
+            'name' => $product->name . ' Updated',
+            'cost_price' => (float) $product->cost_price,
+            'selling_price' => (float) $product->selling_price,
+            'stock' => '15.5',
+            'min_stock' => (int) $product->min_stock,
+            'status' => '1',
+        ])->assertRedirect(route('products.index'));
+        $this->assertEquals($countBefore, \App\Models\StockMovement::where('product_id', $product->id)->count());
+    }
 }
 
 

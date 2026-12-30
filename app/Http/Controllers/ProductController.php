@@ -16,6 +16,7 @@ use App\Support\ActivityLogger;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class ProductController extends Controller
@@ -142,8 +143,24 @@ class ProductController extends Controller
         $data['discount_type'] = $data['discount_type'] ?? 'fixed';
         $data['discount_value'] = (float) ($data['discount_value'] ?? 0);
 
-        // Notice: Stock is not updated directly via Product edit, but via Stock adjustment / opname!
-        $product->update($data);
+        $hasStockInput = array_key_exists('stock', $data) && $data['stock'] !== null && $data['stock'] !== '';
+        $newStock = $hasStockInput ? round((float) $data['stock'], 3) : null;
+        unset($data['stock']);
+
+        DB::transaction(function () use ($product, $data, $newStock) {
+            $product->update($data);
+
+            // Jika stok diubah lewat Edit Data Produk, catat via StockService agar histori keluar-masuk tetap akurat
+            if ($newStock !== null && round((float) $product->stock, 3) !== $newStock) {
+                $this->stockService->adjustStock(
+                    product: $product,
+                    physicalStock: $newStock,
+                    userId: Auth::id(),
+                    type: 'adjustment',
+                    notes: 'Penyesuaian stok dari Edit Data Produk'
+                );
+            }
+        });
 
         return redirect()->route('products.index')->with('success', "Data produk '{$product->name}' berhasil diperbarui.");
     }
