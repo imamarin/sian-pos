@@ -657,6 +657,25 @@
             @endif
             @endif
 
+            <!-- Nav: Penyewaan Grill -->
+            @if($u->hasPermission(['pos.access', 'customers.manage', 'settings.manage', 'reports.finance']))
+            <div class="sidebar-heading">Penyewaan Grill</div>
+            <a href="{{ route('rentals.index') }}" class="nav-link-custom {{ request()->routeIs('rentals.index', 'rentals.create', 'rentals.show', 'rentals.receipt') ? 'active' : '' }}">
+                <i class="bi bi-calendar2-check-fill"></i> Transaksi Sewa
+            </a>
+            @if($u->hasPermission(['settings.manage', 'reports.finance']))
+            <a href="{{ route('rental-items.index') }}" class="nav-link-custom {{ request()->routeIs('rental-items.*') ? 'active' : '' }}">
+                <i class="bi bi-fire"></i> Data Alat Grill
+            </a>
+            <a href="{{ route('rental-packages.index') }}" class="nav-link-custom {{ request()->routeIs('rental-packages.*') ? 'active' : '' }}">
+                <i class="bi bi-box2-heart-fill"></i> Paket Sewa
+            </a>
+            <a href="{{ route('rentals.report') }}" class="nav-link-custom {{ request()->routeIs('rentals.report*') ? 'active' : '' }}">
+                <i class="bi bi-clipboard2-data-fill"></i> Laporan Sewa Grill
+            </a>
+            @endif
+            @endif
+
             <!-- Nav: Laporan -->
             @if($u->hasPermission(['reports.sales', 'reports.inventory', 'reports.finance']))
             <div class="sidebar-heading">Laporan & Audit</div>

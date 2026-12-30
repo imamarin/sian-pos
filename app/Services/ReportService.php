@@ -193,6 +193,16 @@ class ReportService
         $cashOverage = (float) (clone $overageQuery)->sum('difference');
         $cashOverageShiftsCount = (int) (clone $overageQuery)->count();
 
+        // Informasi Penyewaan Alat Grill pada periode terpilih (terpisah, tidak mengubah Laba Kotor produk)
+        $rentalQuery = \App\Models\Rental::where('status', '!=', 'cancelled')
+            ->whereBetween('rental_date', [$start, $end]);
+        BranchContext::applyScope($rentalQuery, 'branch_id');
+        $rentalCount = (int) (clone $rentalQuery)->count();
+        $rentalEquipmentIncome = (float) (clone $rentalQuery)->sum('rental_fee_total');
+        $rentalServiceIncome = (float) (clone $rentalQuery)->sum('service_fee_total');
+        $rentalPenaltyIncome = (float) (clone $rentalQuery)->sum(DB::raw('late_fee + damage_fee'));
+        $rentalTotalNonSales = $rentalEquipmentIncome + $rentalServiceIncome + $rentalPenaltyIncome;
+
         return [
             'total_revenue' => $totalProductRevenue,
             'total_product_revenue' => $totalProductRevenue,
@@ -216,6 +226,11 @@ class ReportService
             'cash_overage_shifts_count' => $cashOverageShiftsCount,
             'voucher_discount' => $voucherDiscount,
             'voucher_usage_count' => $voucherUsageCount,
+            'rental_count' => $rentalCount,
+            'rental_equipment_income' => $rentalEquipmentIncome,
+            'rental_service_income' => $rentalServiceIncome,
+            'rental_penalty_income' => $rentalPenaltyIncome,
+            'rental_total_non_sales' => $rentalTotalNonSales,
         ];
     }
 

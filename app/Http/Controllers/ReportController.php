@@ -1099,6 +1099,9 @@ class ReportController extends Controller
             ['LABA KOTOR', 'LABA KOTOR (GROSS PROFIT)', (float) $pl['gross_profit']],
             ['INFO', 'Uang Lebih Shift Kasir (' . (int) ($pl['cash_overage_shifts_count'] ?? 0) . ' Shift - Informasi Terpisah)', (float) ($pl['cash_overage'] ?? 0)],
             ['INFO', 'Voucher Terpakai (' . (int) ($pl['voucher_usage_count'] ?? 0) . ' Transaksi - Informasi Terpisah)', (float) ($pl['voucher_discount'] ?? 0)],
+            ['INFO', 'Pendapatan Sewa Alat Grill (' . (int) ($pl['rental_count'] ?? 0) . ' Transaksi - Informasi Terpisah)', (float) ($pl['rental_equipment_income'] ?? 0)],
+            ['INFO', 'Pendapatan Jasa Pelayanan Grill (Informasi Terpisah)', (float) ($pl['rental_service_income'] ?? 0)],
+            ['INFO', 'Denda Sewa Alat Grill (Informasi Terpisah)', (float) ($pl['rental_penalty_income'] ?? 0)],
         ];
 
         $allocRows = [];

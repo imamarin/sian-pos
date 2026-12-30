@@ -200,6 +200,24 @@ Route::middleware('auth')->group(function () {
         Route::post('/loyalty-points/reset-bulk', [\App\Http\Controllers\LoyaltyPointController::class, 'resetBulk'])->name('loyalty-points.reset-bulk');
     });
 
+    // Sistem Penyewaan Alat Grill
+    Route::middleware('permission:pos.access,customers.manage,settings.manage,reports.finance')->group(function () {
+        Route::get('/rentals', [\App\Http\Controllers\RentalController::class, 'index'])->name('rentals.index');
+        Route::get('/rentals/create', [\App\Http\Controllers\RentalController::class, 'create'])->name('rentals.create');
+        Route::post('/rentals', [\App\Http\Controllers\RentalController::class, 'store'])->name('rentals.store');
+        Route::get('/rentals/{rental}', [\App\Http\Controllers\RentalController::class, 'show'])->whereNumber('rental')->name('rentals.show');
+        Route::get('/rentals/{rental}/receipt', [\App\Http\Controllers\RentalController::class, 'receipt'])->whereNumber('rental')->name('rentals.receipt');
+        Route::post('/rentals/{rental}/return', [\App\Http\Controllers\RentalController::class, 'processReturn'])->whereNumber('rental')->name('rentals.return');
+        Route::post('/rentals/{rental}/cancel', [\App\Http\Controllers\RentalController::class, 'cancel'])->whereNumber('rental')->name('rentals.cancel');
+    });
+    Route::middleware('permission:settings.manage,reports.finance')->group(function () {
+        Route::get('/rentals/report', [\App\Http\Controllers\RentalController::class, 'report'])->name('rentals.report');
+        Route::get('/rentals/report/excel', [\App\Http\Controllers\RentalController::class, 'exportReportExcel'])->name('rentals.report.excel');
+        Route::get('/rentals/report/pdf', [\App\Http\Controllers\RentalController::class, 'exportReportPdf'])->name('rentals.report.pdf');
+        Route::resource('rental-items', \App\Http\Controllers\RentalItemController::class)->except(['create', 'show', 'edit']);
+        Route::resource('rental-packages', \App\Http\Controllers\RentalPackageController::class)->except(['show']);
+    });
+
     // Piutang Pelanggan (Accounts Receivable)
     Route::prefix('receivables')->name('receivables.')->middleware('permission:receivables.manage')->group(function () {
         Route::get('/', [ReceivableController::class, 'index'])->name('index');

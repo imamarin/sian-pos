@@ -4587,6 +4587,165 @@ class DebtSystemTest extends TestCase
         @unlink($tmpXlsx);
         @unlink($tmpCsv);
     }
+
+    public function test_grill_rental_package_isolation_cash_shift_deposit_return_invoice_and_pl(): void
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $kasir = User::where('username', 'kasir')->firstOrFail();
+        $product = Product::firstOrFail();
+        $product->update(['stock' => 20, 'selling_price' => 50000, 'cost_price' => 30000]);
+
+        // 1. Kasir CANNOT manage items/packages or view rental report (403)
+        $this->actingAs($kasir)->get(route('rental-items.index'))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('rental-packages.index'))->assertStatus(403);
+        $this->actingAs($kasir)->get(route('rentals.report'))->assertStatus(403);
+
+        // 2. Admin creates Grill Equipment & Package 250K (100k Bahan + 100k Sewa + 50k Jasa)
+        $this->actingAs($admin)->post(route('rental-items.store'), [
+            'code' => 'ALT-GRL-01',
+            'name' => 'Grill Pan Set',
+            'category' => 'Grill',
+            'total_qty' => 3,
+            'daily_rate' => 50000,
+            'replacement_fee' => 250000,
+            'is_active' => '1',
+        ])->assertRedirect(route('rental-items.index'));
+
+        $item = \App\Models\RentalItem::where('code', 'ALT-GRL-01')->firstOrFail();
+
+        $this->actingAs($admin)->post(route('rental-packages.store'), [
+            'code' => 'PKT-GRL-250',
+            'name' => 'Paket Grill 250K',
+            'rental_fee' => 100000,
+            'service_fee' => 50000,
+            'default_deposit' => 50000,
+            'is_active' => '1',
+            'items' => [
+                ['rental_item_id' => $item->id, 'qty' => 1],
+            ],
+            'materials' => [
+                ['product_id' => $product->id, 'qty' => 2, 'subtotal' => 100000],
+            ],
+        ])->assertRedirect(route('rental-packages.index'));
+
+        $package = \App\Models\RentalPackage::where('code', 'PKT-GRL-250')->firstOrFail();
+        $this->assertEquals(100000.0, (float) $package->material_total);
+        $this->assertEquals(250000.0, (float) $package->total_price);
+
+        // Open a CashShift for Kasir
+        $shift = \App\Models\CashShift::create([
+            'branch_id' => $kasir->branch_id,
+            'user_id' => $kasir->id,
+            'opened_at' => now(),
+            'opening_cash' => 100000,
+            'status' => 'open',
+        ]);
+
+        // 3. Kasir creates Rental using Package 250K (paid cash 250k + deposit 50k)
+        $res = $this->actingAs($kasir)->post(route('rentals.store'), [
+            'type' => 'package',
+            'rental_package_id' => $package->id,
+            'customer_name' => 'Raka Penyewa Grill',
+            'customer_phone' => '081900009999',
+            'rental_date' => now()->format('Y-m-d\TH:i'),
+            'due_date' => now()->addDay()->format('Y-m-d\TH:i'),
+            'duration_days' => 1,
+            'deposit_amount' => 50000,
+            'payment_method' => 'cash',
+        ]);
+        $rental = \App\Models\Rental::where('customer_name', 'Raka Penyewa Grill')->firstOrFail();
+        $res->assertRedirect(route('rentals.show', $rental->id));
+
+        // Verify exact separation:
+        // - Sale created ONLY for 100k Bahan (COGS 60k, Gross Profit 40k)
+        $this->assertNotNull($rental->sale_id);
+        $sale = Sale::findOrFail($rental->sale_id);
+        $this->assertEquals(100000.0, (float) $sale->grand_total);
+        $this->assertEquals(18.0, (float) $product->fresh()->stock);
+
+        // - Equipment stock shifted available 3->2, rented 0->1
+        $item->refresh();
+        $this->assertEquals(2, $item->available_qty);
+        $this->assertEquals(1, $item->rented_qty);
+
+        // - Cash drawer transactions recorded in open shift (no double counting)
+        $this->assertDatabaseHas('cash_transactions', [
+            'cash_shift_id' => $shift->id,
+            'category' => 'rental',
+            'type' => 'in',
+            'amount' => 250000,
+        ]);
+        $this->assertDatabaseHas('cash_transactions', [
+            'cash_shift_id' => $shift->id,
+            'category' => 'rental_deposit',
+            'type' => 'in',
+            'amount' => 50000,
+        ]);
+
+        // - Customer Invoice shows 1 combined invoice with Bahan + Sewa Alat names ONLY (NO Jasa Pelayanan, NO per-item prices)
+        $this->actingAs($kasir)->get(route('rentals.receipt', $rental->id))
+            ->assertStatus(200)
+            ->assertSee('INVOICE PENYEWAAN GRILL')
+            ->assertSee($product->name)
+            ->assertSee('Sewa Grill Pan Set')
+            ->assertSee('Rp 250.000')
+            ->assertDontSee('Jasa Pelayanan')
+            ->assertDontSee('Rp 100.000');
+
+        // 4. Process Return with late_fee 20k + extra_payment 20k + return deposit 50k
+        $line = $rental->equipmentLines()->firstOrFail();
+        $this->actingAs($kasir)->post(route('rentals.return', $rental->id), [
+            'lines' => [
+                $line->id => ['good_qty' => 1, 'damaged_qty' => 0, 'lost_qty' => 0, 'condition_notes' => 'Bersih'],
+            ],
+            'late_fee' => 20000,
+            'damage_fee' => 0,
+            'extra_payment' => 20000,
+            'deposit_action' => 'return',
+            'payment_method' => 'cash',
+        ])->assertRedirect(route('rentals.show', $rental->id));
+
+        $item->refresh();
+        $this->assertEquals(3, $item->available_qty);
+        $this->assertEquals(0, $item->rented_qty);
+        $this->assertDatabaseHas('cash_transactions', [
+            'cash_shift_id' => $shift->id,
+            'category' => 'rental_deposit_refund',
+            'type' => 'out',
+            'amount' => 50000,
+        ]);
+        $this->assertDatabaseHas('cash_transactions', [
+            'cash_shift_id' => $shift->id,
+            'category' => 'rental_settlement',
+            'type' => 'in',
+            'amount' => 20000,
+        ]);
+
+        // 5. Verify P&L report isolates Bahan (100k revenue, 60k COGS, 40k gross profit) & shows rental info separately!
+        $pl = app(\App\Services\ReportService::class)->getProfitLossReport(now()->startOfDay(), now()->endOfDay());
+        $this->assertEquals(100000.0, $pl['total_revenue']);
+        $this->assertEquals(60000.0, $pl['total_cogs']);
+        $this->assertEquals(40000.0, $pl['gross_profit']);
+        $this->assertEquals(100000.0, $pl['rental_equipment_income']);
+        $this->assertEquals(50000.0, $pl['rental_service_income']);
+        $this->assertEquals(20000.0, $pl['rental_penalty_income']);
+        $this->assertEquals(170000.0, $pl['rental_total_non_sales']);
+
+        $this->actingAs($admin)->get(route('reports.profit-loss', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertSee('PENDAPATAN SEWA ALAT GRILL')
+            ->assertSee('Rp 170.000');
+
+        // 6. Rental report & Excel/PDF exports return 200
+        $this->actingAs($admin)->get(route('rentals.report', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertSee('Raka Penyewa Grill');
+        $this->actingAs($admin)->get(route('rentals.report.excel', ['period' => 'today']))
+            ->assertStatus(200);
+        $this->actingAs($admin)->get(route('rentals.report.pdf', ['period' => 'today']))
+            ->assertStatus(200)
+            ->assertHeader('content-type', 'application/pdf');
+    }
 }
 
 

@@ -260,6 +260,19 @@
                     Rp {{ number_format($profitLoss['voucher_discount'] ?? 0, 0, ',', '.') }}
                 </td>
             </tr>
+
+            <!-- PENDAPATAN SEWA ALAT GRILL & JASA -->
+            <tr style="background-color: #f8fafc;">
+                <td style="font-weight: bold;">
+                    PENDAPATAN SEWA ALAT GRILL &amp; JASA
+                    <span style="font-weight: normal; color: #555; font-size: 8.5px;">
+                        ({{ (int) ($profitLoss['rental_count'] ?? 0) }} sewa &bull; Sewa: Rp {{ number_format($profitLoss['rental_equipment_income'] ?? 0, 0, ',', '.') }} | Jasa: Rp {{ number_format($profitLoss['rental_service_income'] ?? 0, 0, ',', '.') }} | Denda: Rp {{ number_format($profitLoss['rental_penalty_income'] ?? 0, 0, ',', '.') }} &bull; Terpisah, tidak mengubah Laba Kotor)
+                    </span>
+                </td>
+                <td class="text-right fw-bold" style="{{ ($profitLoss['rental_total_non_sales'] ?? 0) > 0 ? 'color: #b91c1c;' : 'color: #666;' }}">
+                    Rp {{ number_format($profitLoss['rental_total_non_sales'] ?? 0, 0, ',', '.') }}
+                </td>
+            </tr>
         </tbody>
     </table>
 
